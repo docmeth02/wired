@@ -20,6 +20,7 @@ final class TestPrompter: Prompter {
 	private(set) var copies: [OtherCopy] = []
 	private(set) var errors: [NSError] = []
 	private(set) var replaced: [[URL]] = []
+	private(set) var recoveries: [[URL]] = []
 
 	func confirms(_ question: Question) -> Bool {
 		questions.append(question)
@@ -53,6 +54,10 @@ final class TestPrompter: Prompter {
 
 	func announceReset(replaced urls: [URL]) {
 		replaced.append(urls)
+	}
+
+	func announceRecovery(unused urls: [URL]) {
+		recoveries.append(urls)
 	}
 
 	func show(_ error: any Error) {

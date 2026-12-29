@@ -10,6 +10,11 @@ struct ServerReset {
 		case settings, accounts, server
 	}
 
+	/// The account that needs no password. A server that had none, or one with a password, gets none.
+	enum Guest: Sendable {
+		case none, open, closed
+	}
+
 	/// How much of what is replaced there is, or `nil` for what can't be counted.
 	struct Contents: Equatable, Sendable {
 		var settings: Int?
@@ -20,14 +25,32 @@ struct ServerReset {
 		var lines: Int? = 0
 		var pictures: Int? = 0
 		var bans: Int? = 0
+		var guest = Guest.none
+		/// The folder for pictures among the shared files, which stays, if there is one.
+		var attachments: String?
 	}
 
-	/// A file or folder, where it goes to, which is relative to the folder of the reset if it is in there, and the new one that
-	/// gets its place.
+	/// A file or folder, where it goes to, and the new one that gets its place. Paths are relative to the data folder if they are
+	/// in there, as it can be moved, and that of a saved file to the folder of the reset.
 	struct Move: Codable {
 		let path: String
 		let savedPath: String?
 		let newPath: String?
+	}
+
+	private struct List: Codable {
+		let wasRunning: Bool
+		let moves: [Move]
+	}
+
+	struct Outcome: Sendable {
+		/// Where everything is that was replaced: the folder, and what is on other volumes. Empty if nothing has changed.
+		var replaced: [URL] = []
+		/// What a server has written meanwhile, and is not used after everything was put back.
+		var unused: [URL] = []
+		var errors: [any Error] = []
+		/// The files could not even be put back.
+		var isStuck = false
 	}
 
 	/// Something that has to go, and what creates the new one.
@@ -38,6 +61,7 @@ struct ServerReset {
 	}
 
 	static let administrator = "admin"
+	private static let guest = "guest"
 
 	private static let folderName = "Replaced Files", unfinishedSuffix = ".unfinished", listName = "Moved Files.plist"
 	private static let configFile = "etc/wired.conf", databaseSuffixes = ["", "-wal", "-shm", "-journal"]
@@ -57,6 +81,7 @@ struct ServerReset {
 	/// The settings in the file, and the paths that result from them.
 	private let settings: [String: [String]]
 	private let paths: [String: String]
+	private let port: Int32
 
 	init(_ kind: Kind) throws {
 		let standard = try WCConfig(contentsOfFile: WCInstaller.path(ofDefault: Self.configFile))
@@ -64,6 +89,7 @@ struct ServerReset {
 		let keys = config.keys() as? [String] ?? []
 
 		self.kind = kind
+		port = config.int(forKey: "port")
 		settings = Dictionary(uniqueKeysWithValues: keys.map { ($0, config.array(forKey: $0) as? [String] ?? []) })
 
 		let paths = Dictionary(uniqueKeysWithValues: Self.settingsOfPlaces.map { ($0, Self.resolved(config.path(forKey: $0))) })
@@ -75,13 +101,22 @@ struct ServerReset {
 		}
 
 		if kind != .settings {
-			contents.accounts = try Self.accounts(at: paths["users"]!, type: WCAccountUser)?.accounts().count ?? 0
-			contents.groups = try Self.accounts(at: paths["groups"]!, type: WCAccountGroup)?.accounts().count ?? 0
+			let users = Self.accounts(at: paths["users"]!, type: WCAccountUser)
+
+			contents.accounts = Self.exists(paths["users"]!) ? users?.accounts().count : 0
+			contents.groups = Self.exists(paths["groups"]!) ? Self.accounts(at: paths["groups"]!, type: WCAccountGroup)?.accounts().count : 0
+			contents.guest = users?.account(withName: Self.guest).map { $0.hasPassword() ? .closed : .open } ?? .none
 		}
 
 		if kind == .server {
 			Self.countDatabase(at: paths["database"]!, into: &contents)
 			contents.bans = contents.bans.map { $0 + Self.countBans(at: paths["banlist"]!) }
+
+			let attachments: String = config.string(forKey: "attachments folder")
+
+			if !attachments.isEmpty, Self.exists((paths["files"]! as NSString).appendingPathComponent(attachments)) {
+				contents.attachments = attachments
+			}
 		}
 
 		self.paths = paths
@@ -109,8 +144,9 @@ struct ServerReset {
 		return try open(copy.path)
 	}
 
-	private static func accounts(at path: String, type: WCAccountType) throws -> WCAccounts? {
-		try read(path) { try WCAccounts(contentsOfFile: $0, type: type) }
+	/// `nil` also if they can't be read, which must not prevent a reset.
+	private static func accounts(at path: String, type: WCAccountType) -> WCAccounts? {
+		(try? read(path) { try WCAccounts(contentsOfFile: $0, type: type) }) ?? nil
 	}
 
 	private static func countDifferences(_ config: WCConfig, _ other: WCConfig) -> Int {
@@ -182,20 +218,23 @@ struct ServerReset {
 		}
 	}
 
+	/// The settings come last, as the limits of new ones could make a server delete what is in the old database.
 	private func items(password: String? = nil) -> [Item] {
 		var items: [Item] = []
 
-		if kind != .accounts {
-			let config = Self.resolved(WCExpandWiredPath(Self.configFile))
+		if kind == .server {
+			let (news, database, pictures) = (paths["news"]!, paths["database"]!, paths["picture folder"]!)
 
-			items.append(Item(path: config, create: createConfig))
-			// The server writes this one before it changes settings for a client.
-			items.append(Item(path: config + ".previous"))
+			items += (Self.databaseSuffixes + [".old"]).map { Item(path: database + $0) }
 
-			// The application deletes its banners that the settings don't name.
-			if let banner = settings["banner"]?.last, banner.hasPrefix(ConfigModel.bannerPrefix), !banner.contains("/") {
-				items.append(Item(path: Self.resolved(WCExpandWiredPath(banner))))
+			for item in [Item(path: pictures, isFolder: true, create: Self.createPictureFolder), Item(path: pictures + ".old", isFolder: true)]
+				where Self.exists((item.path as NSString).appendingPathComponent(Self.picturesMark)) {
+				items.append(item)
 			}
+
+			items.append(Item(path: news) { try Self.createDefault("news", at: $0) })
+			items += [".original", ".authors"].map { Item(path: news + $0) }
+			items.append(Item(path: paths["banlist"]!) { try Self.createDefault("banlist", at: $0) })
 		}
 
 		if kind != .settings {
@@ -203,18 +242,17 @@ struct ServerReset {
 			items.append(Item(path: paths["groups"]!) { try createAccounts("groups", type: WCAccountGroup, at: $0) })
 		}
 
-		if kind == .server {
-			let (news, database, pictures) = (paths["news"]!, paths["database"]!, paths["picture folder"]!)
+		if kind != .accounts {
+			let config = Self.resolved(WCExpandWiredPath(Self.configFile))
 
-			items.append(Item(path: news) { try Self.createDefault("news", at: $0) })
-			items.append(Item(path: news + ".original"))
-			items.append(Item(path: paths["banlist"]!) { try Self.createDefault("banlist", at: $0) })
-			items += (Self.databaseSuffixes + [".old"]).map { Item(path: database + $0) }
-
-			for item in [Item(path: pictures, isFolder: true, create: Self.createPictureFolder), Item(path: pictures + ".old", isFolder: true)]
-				where Self.exists((item.path as NSString).appendingPathComponent(Self.picturesMark)) {
-				items.append(item)
+			// The application deletes its banners that the settings don't name.
+			if let banner = settings["banner"]?.last, banner.hasPrefix(ConfigModel.bannerPrefix), !banner.contains("/") {
+				items.append(Item(path: Self.resolved(WCExpandWiredPath(banner))))
 			}
+
+			// The server writes this one before it changes settings for a client.
+			items.append(Item(path: config + ".previous"))
+			items.append(Item(path: config, create: createConfig))
 		}
 
 		return items
@@ -270,7 +308,7 @@ struct ServerReset {
 		try Self.createDefault(name, at: path)
 
 		let accounts = try WCAccounts(contentsOfFile: path, type: type)
-		let oldAccounts = try kind == .accounts ? Self.accounts(at: paths[name]!, type: type) : nil
+		let oldAccounts = kind == .accounts ? Self.accounts(at: paths[name]!, type: type) : nil
 
 		for account in accounts.accounts() as? [WCAccount] ?? [] {
 			if type == WCAccountUser, account.name() == Self.administrator {
@@ -280,7 +318,10 @@ struct ServerReset {
 			let record: String = oldAccounts?.account(withName: account.name()).map { account.record(withIdentityOf: $0) } ?? account.record()
 
 			accounts.deleteAccount(account)
-			accounts.addAccount(WCAccount(record: record, type: type))
+
+			if type != WCAccountUser || account.name() != Self.guest || contents.guest == .open {
+				accounts.addAccount(WCAccount(record: record, type: type))
+			}
 		}
 
 		try accounts.save()
@@ -288,12 +329,112 @@ struct ServerReset {
 
 	// MARK: - Replacing
 
-	/// Returns where everything is that was replaced: the folder, and what is on other volumes.
-	func perform(password: String? = nil) throws -> [URL] {
+	/// Stops a running server, and starts it again in any case, unless its files could not be put back.
+	static func perform(_ kind: Kind, password: String? = nil) -> Outcome {
+		var outcome = Outcome()
+
+		do {
+			try withLock(waits: false) {
+				// By another copy of the application, since this one was opened.
+				guard !isUnfinished else {
+					outcome.isStuck = true
+
+					throw error(String(localized: "A reset of the server was interrupted"),
+						String(localized: "Open the application again. It puts the files back."))
+				}
+
+				let wasRunning = WCServer.shared().isRunning()
+
+				if wasRunning {
+					// Otherwise it would stay off.
+					try WCLaunchAgent.shared().canStart()
+				}
+
+				defer {
+					outcome.isStuck = isUnfinished
+
+					if wasRunning, !outcome.isStuck {
+						start(&outcome)
+					}
+				}
+
+				try stopServer()
+
+				// The server may have changed its files since the question.
+				let reset = try ServerReset(kind)
+
+				try reset.checkUse()
+				outcome.replaced = try reset.replace(password: password, wasRunning: wasRunning)
+			}
+		} catch {
+			outcome.errors.insert(error, at: 0)
+		}
+
+		return outcome
+	}
+
+	private static func start(_ outcome: inout Outcome) {
+		do {
+			try WCServer.shared().start()
+		} catch {
+			outcome.errors.append(error)
+		}
+	}
+
+	/// Also one that ends again and again, which the system would start in the middle of a reset.
+	private static func stopServer() throws {
+		if WCServer.shared().isRunning() {
+			try WCServer.shared().stop()
+		} else {
+			try WCLaunchAgent.shared().remove()
+		}
+	}
+
+	/// Of several copies of the application, only one can move files.
+	static func withLock<Value>(waits: Bool, _ body: () throws -> Value) throws -> Value {
+		try FileManager.default.createDirectory(at: parentFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+
+		let descriptor = open(parentFolder.path, O_RDONLY | O_CLOEXEC)
+
+		defer { close(descriptor) }
+
+		guard descriptor >= 0, flock(descriptor, waits ? LOCK_EX : LOCK_EX | LOCK_NB) == 0 else {
+			throw error(String(localized: "The server is being reset already"),
+				String(localized: "Another copy of Wired Classic Server does this. Try again in a moment."))
+		}
+
+		return try body()
+	}
+
+	/// A server that somebody has started in Terminal would go on with the old files. If one has crashed, this also completes the
+	/// database with what is still in its log. It only reads otherwise, as SQLite would write into a file that is no database.
+	private func checkUse() throws {
+		if (try? WCServer.shared().checkPort(port)) != nil {
+			try WCServer.shared().checkUse(ofPort: port)
+		}
+
+		// Not even that is written if it is among the shared files.
+		guard kind != .settings, Self.exists(paths["database"]!), !Self.isInside(paths["database"]!, paths["files"]!) else { return }
+
+		var database: OpaquePointer?
+
+		defer { sqlite3_close_v2(database) }
+
+		guard sqlite3_open_v2(paths["database"]!, &database, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK else { return }
+
+		// Whatever else is wrong with it, it can be moved.
+		if [SQLITE_BUSY, SQLITE_LOCKED].contains(sqlite3_exec(database,
+			"PRAGMA locking_mode = EXCLUSIVE; SELECT COUNT(*) FROM sqlite_master; PRAGMA wal_checkpoint(TRUNCATE)", nil, nil, nil)) {
+			throw Self.error(String(localized: "The database of the server is in use"),
+				String(localized: "Another program uses it, perhaps a server that was started in Terminal. Quit that program and try again. Nothing was changed."))
+		}
+	}
+
+	private func replace(password: String?, wasRunning: Bool) throws -> [URL] {
 		let folder = try createFolder()
 
 		do {
-			let moves = try prepare(in: folder, password: password)
+			let moves = try prepare(in: folder, password: password, wasRunning: wasRunning)
 
 			for move in moves {
 				try Self.carryOut(move, in: folder)
@@ -301,14 +442,17 @@ struct ServerReset {
 
 			let finalFolder = folder.deletingPathExtension()
 
+			try Self.synchronize(folder.path)
 			// From now on, it counts.
 			try Self.rename(folder.path, to: finalFolder.path)
+			try? Self.synchronize(Self.parentFolder.path)
 
 			return [finalFolder] + moves.compactMap(\.savedPath).filter { $0.hasPrefix("/") }.map { URL(filePath: $0) }
 		} catch {
 			try Self.undo(folder, keepsNewFiles: false)
 
-			throw error
+			throw Self.error(error.localizedDescription, [(error as NSError).localizedRecoverySuggestion,
+				String(localized: "Everything is as it was before.")].compactMap { $0 }.joined(separator: " "))
 		}
 	}
 
@@ -328,7 +472,7 @@ struct ServerReset {
 	}
 
 	/// Creates everything new next to the old, so that only names have to change afterwards. The list of the moves comes first.
-	func prepare(in folder: URL, password: String? = nil) throws -> [Move] {
+	func prepare(in folder: URL, password: String? = nil, wasRunning: Bool = false) throws -> [Move] {
 		let date = folder.deletingPathExtension().lastPathComponent
 		let items = items(password: password)
 		// The server forgets accounts that are missing for a long time, with their profiles and their access to boards.
@@ -357,19 +501,21 @@ struct ServerReset {
 				savedPath = unusedName(isOnVolume ? (item.path as NSString).lastPathComponent : "\(item.path) \(date)")
 			}
 
-			return Move(path: item.path, savedPath: savedPath, newPath: item.create == nil ? nil : unusedName("\(item.path) \(date).new"))
+			let newPath = item.create == nil ? nil : unusedName("\(item.path) \(date).new")
+
+			return Move(path: Self.relativePath(item.path), savedPath: savedPath, newPath: newPath.map(Self.relativePath))
 		}
 
 		let encoder = PropertyListEncoder()
 
 		encoder.outputFormat = .xml
-		try encoder.encode(moves).write(to: folder.appending(path: Self.listName), options: .atomic)
+		try encoder.encode(List(wasRunning: wasRunning, moves: moves)).write(to: folder.appending(path: Self.listName), options: .atomic)
 		try Self.synchronize(folder.appending(path: Self.listName).path)
 		try Self.synchronize(folder.path)
 		try Self.synchronize(Self.parentFolder.path)
 
 		for (item, move) in zip(items, moves) {
-			if let newPath = move.newPath {
+			if let newPath = move.newPath.map(Self.absolutePath) {
 				try item.create?(newPath)
 				try Self.synchronize(newPath)
 			}
@@ -383,12 +529,25 @@ struct ServerReset {
 	}
 
 	static func carryOut(_ move: Move, in folder: URL) throws {
-		if let savedPath = move.savedPath {
-			try rename(move.path, to: absolutePath(savedPath, in: folder))
-		}
+		let path = absolutePath(move.path)
 
-		if let newPath = move.newPath {
-			try rename(newPath, to: move.path)
+		switch (move.savedPath.map { absolutePath($0, in: folder) }, move.newPath.map(absolutePath)) {
+		case let (savedPath?, newPath?): try replace(path, with: newPath, savingAs: savedPath)
+		case let (savedPath?, nil): try rename(path, to: savedPath)
+		case let (nil, newPath?): try rename(newPath, to: path)
+		case (nil, nil): break
+		}
+	}
+
+	/// A file is never missing in its place: older versions of the application would take a data folder without settings for a
+	/// damaged one, and move it away. So it gets a second name, and then the other one replaces it at once.
+	private static func replace(_ path: String, with otherPath: String, savingAs savedPath: String) throws {
+		if isSame(path, savedPath) || link(path, savedPath) == 0 {
+			guard Darwin.rename(otherPath, path) == 0 else { throw moveError(path) }
+		} else {
+			// Folders have only one name, and so do files on some volumes.
+			try rename(path, to: savedPath)
+			try rename(otherPath, to: path)
 		}
 	}
 
@@ -409,70 +568,107 @@ struct ServerReset {
 		!unfinishedFolders.isEmpty
 	}
 
-	/// Also one that ends again and again, which the system would start in the middle of a reset.
-	static func stopServer() throws {
-		if WCServer.shared().isRunning() {
-			try WCServer.shared().stop()
-		} else {
-			try WCLaunchAgent.shared().remove()
-		}
-	}
+	/// The server runs again if it was running before, or if it would have started at login: it doesn't start as long as there is
+	/// a folder that is not finished. `nil` if there is none any more.
+	static func recover() throws -> Outcome? {
+		try withLock(waits: true) {
+			let folders = unfinishedFolders
 
-	/// The server may have been started by the system meanwhile.
-	static func undoUnfinished() throws {
-		try stopServer()
+			if folders.isEmpty { return nil }
 
-		for folder in unfinishedFolders {
-			try undo(folder, keepsNewFiles: true)
+			var outcome = Outcome()
+			var wasRunning = WCServer.shared().isRunning() || WCLaunchAgent.shared().startsAtLogin()
+
+			try stopServer()
+			// One from before resets were known may be running. It would write to the files that are put back.
+			try (try? ServerReset(.server))?.checkUse()
+
+			for folder in folders {
+				let (hasServer, unused) = try undo(folder, keepsNewFiles: true)
+
+				wasRunning = wasRunning || hasServer
+				outcome.unused += unused
+			}
+
+			if wasRunning {
+				start(&outcome)
+			}
+
+			return outcome
 		}
 	}
 
 	/// Can be repeated if it is interrupted as well. New files are kept beside the old if something may have written to them.
-	static func undo(_ folder: URL, keepsNewFiles: Bool) throws {
-		let list = folder.appending(path: listName)
+	@discardableResult
+	static func undo(_ folder: URL, keepsNewFiles: Bool) throws -> (wasRunning: Bool, unused: [URL]) {
+		let path = folder.appending(path: listName).path
 
-		// Nothing has been moved without it. If it was lost, whatever is in the folder stays there.
-		guard exists(list.path) else {
-			return try rename(folder.path, to: freePath(folder.deletingPathExtension().path))
+		guard exists(path) else {
+			// Nothing has been moved without it. If it was lost, whatever is in the folder stays there.
+			if rmdir(folder.path) != 0 {
+				try rename(folder.path, to: freePath(folder.deletingPathExtension().path))
+			}
+
+			return (false, [])
 		}
 
 		do {
-			let moves = try PropertyListDecoder().decode([Move].self, from: Data(contentsOf: list))
+			let list = try PropertyListDecoder().decode(List.self, from: Data(contentsOf: URL(filePath: path)))
+			let unused = try list.moves.reversed().compactMap { try undo($0, of: list.moves, in: folder) }
 
-			for move in moves.reversed() {
-				let savedPath = move.savedPath.map { absolutePath($0, in: folder) }
-				// Without an old and a new file, this one belongs to another that was replaced, such as the log of the database, or
-				// it has nothing to do with the reset.
-				let isReplaced = if let savedPath { exists(savedPath) } else {
-					move.newPath != nil || moves.contains {
-						move.path.hasPrefix($0.path) && $0.savedPath.map { exists(absolutePath($0, in: folder)) } ?? false
-					}
-				}
-
-				if isReplaced, exists(move.path) {
-					let newPath = freePath("\(move.path) \(folder.deletingPathExtension().lastPathComponent).unused")
-
-					try rename(move.path, to: newPath)
-
-					if !keepsNewFiles {
-						try remove(newPath)
-					}
-				}
-
-				if isReplaced, let savedPath {
-					try rename(savedPath, to: move.path)
-				}
-
-				if let newPath = move.newPath, exists(newPath) {
-					try remove(newPath)
-				}
+			if !keepsNewFiles {
+				try unused.forEach(remove)
 			}
+
+			try synchronize(folder.path)
+			try FileManager.default.removeItem(at: folder)
+
+			return (list.wasRunning, keepsNewFiles ? unused.map { URL(filePath: $0) } : [])
 		} catch {
 			throw Self.error(String(localized: "The files of the server could not be put back"),
 				String(localized: "They are in “\(folder.path)”. The application tries it again when you open it. \(error.localizedDescription)"))
 		}
+	}
 
-		try FileManager.default.removeItem(at: folder)
+	/// Returns where the new file is now, if it was in use.
+	private static func undo(_ move: Move, of moves: [Move], in folder: URL) throws -> String? {
+		let path = absolutePath(move.path), savedPath = move.savedPath.map { absolutePath($0, in: folder) }
+		var unusedPath: String?
+
+		if let savedPath, isSame(savedPath, path) {
+			// Only the second name.
+			try remove(savedPath)
+		} else {
+			// Without an old and a new file, this one belongs to another that was replaced, such as the log of the database, or
+			// it has nothing to do with the reset.
+			let isReplaced = if let savedPath { exists(savedPath) } else {
+				move.newPath != nil || moves.contains {
+					move.path.hasPrefix($0.path) && $0.savedPath.map { exists(absolutePath($0, in: folder)) } ?? false
+				}
+			}
+
+			if isReplaced, exists(path) {
+				let name = "\(path) \(folder.deletingPathExtension().lastPathComponent).unused"
+				// It has this name already if undoing was interrupted as well.
+				let newName = isSame(path, name) ? name : freePath(name)
+
+				if let savedPath {
+					try replace(path, with: savedPath, savingAs: newName)
+				} else {
+					try rename(path, to: newName)
+				}
+
+				unusedPath = newName
+			} else if isReplaced, let savedPath {
+				try rename(savedPath, to: path)
+			}
+		}
+
+		if let newPath = move.newPath.map(absolutePath), exists(newPath) {
+			try remove(newPath)
+		}
+
+		return unusedPath
 	}
 
 	/// A folder in which the server has already put something stays.
@@ -486,6 +682,16 @@ struct ServerReset {
 
 	private static func absolutePath(_ path: String, in folder: URL) -> String {
 		path.hasPrefix("/") ? path : folder.appending(path: path).path
+	}
+
+	static func absolutePath(_ path: String) -> String {
+		absolutePath(path, in: URL(filePath: resolved(WCDataPath())))
+	}
+
+	private static func relativePath(_ path: String) -> String {
+		let folder = resolved(WCDataPath()) + "/"
+
+		return path.hasPrefix(folder) ? String(path.dropFirst(folder.count)) : path
 	}
 
 	/// A link stays one: what it leads to is replaced.
@@ -523,6 +729,14 @@ struct ServerReset {
 		}
 	}
 
+	/// Whether both are names of the same file.
+	private static func isSame(_ path: String, _ otherPath: String) -> Bool {
+		var information = stat(), otherInformation = stat()
+
+		return lstat(path, &information) == 0 && lstat(otherPath, &otherInformation) == 0
+			&& information.st_dev == otherInformation.st_dev && information.st_ino == otherInformation.st_ino
+	}
+
 	private static func volume(of path: String) -> dev_t? {
 		var information = stat()
 
@@ -550,19 +764,19 @@ struct ServerReset {
 	}
 
 	/// Never replaces anything.
-	static func rename(_ path: String, to newPath: String) throws {
+	private static func rename(_ path: String, to newPath: String) throws {
 		if renamex_np(path, newPath, UInt32(RENAME_EXCL)) == 0 { return }
 
-		var code = errno
-
 		// Not every volume knows this.
-		if code == ENOTSUP, !exists(newPath) {
-			if Darwin.rename(path, newPath) == 0 { return }
+		if errno == ENOTSUP, !exists(newPath), Darwin.rename(path, newPath) == 0 { return }
 
-			code = errno
-		}
+		throw moveError(path)
+	}
 
-		throw error(String(localized: "Could not move “\(path)”"), String(cString: strerror(code)))
+	private static func moveError(_ path: String) -> any Error {
+		let reason = String(cString: strerror(errno))
+
+		return error(String(localized: "Could not move “\(path)”"), reason)
 	}
 
 	private static func error(_ description: String, _ reason: String) -> any Error {

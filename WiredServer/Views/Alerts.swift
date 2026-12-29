@@ -55,6 +55,12 @@ final class AlertPrompter: Prompter {
 		}
 	}
 
+	func announceRecovery(unused urls: [URL]) {
+		if Self.recoveryNotice(unused: urls).runModal() == .alertSecondButtonReturn {
+			NSWorkspace.shared.activateFileViewerSelecting(urls)
+		}
+	}
+
 	func show(_ error: any Error) {
 		NSApplication.shared.presentError(error)
 	}
@@ -95,7 +101,7 @@ final class AlertPrompter: Prompter {
 		case .reset(let kind, let contents):
 			alert.alertStyle = .critical
 			alert.messageText = kind.question
-			alert.informativeText = [kind.list(of: contents), kind.explanation, String(localized: "Nothing is deleted: what is replaced goes to a folder with the date. The shared files are not touched. A running server is restarted, which disconnects all users.")]
+			alert.informativeText = [kind.list(of: contents), kind.explanation(for: contents), String(localized: "Nothing is deleted: what is replaced goes to a folder with the date. The shared files are not touched. A running server is restarted, which disconnects all users.")]
 				.joined(separator: "\n\n")
 			buttons = [String(localized: "Cancel"), kind == .settings ? String(localized: "Restore") : String(localized: "Reset")]
 		}
@@ -126,13 +132,30 @@ final class AlertPrompter: Prompter {
 	}
 
 	static func resetNotice(replaced urls: [URL]) -> NSAlert {
-		let alert = NSAlert()
-		let paths = urls.map { ($0.path as NSString).abbreviatingWithTildeInPath }.joined(separator: "\n")
+		notice(String(localized: "The reset is finished"), String(localized: "What was replaced is here:\n\(paths(of: urls))"), of: urls)
+	}
 
-		alert.messageText = String(localized: "The reset is finished")
-		alert.informativeText = String(localized: "What was replaced is here:\n\(paths)")
+	static func recoveryNotice(unused urls: [URL]) -> NSAlert {
+		let explanation = String(localized: "The application or the Mac stopped before it was finished. The files were put back, and everything is as it was before.")
+		let unused = String(localized: "What the server wrote meanwhile is not used, but still here:\n\(paths(of: urls))")
+
+		return notice(String(localized: "A reset of the server was interrupted"), urls.isEmpty ? explanation : explanation + "\n\n" + unused, of: urls)
+	}
+
+	private static func paths(of urls: [URL]) -> String {
+		urls.map { ($0.path as NSString).abbreviatingWithTildeInPath }.joined(separator: "\n")
+	}
+
+	private static func notice(_ message: String, _ explanation: String, of urls: [URL]) -> NSAlert {
+		let alert = NSAlert()
+
+		alert.messageText = message
+		alert.informativeText = explanation
 		alert.addButton(withTitle: String(localized: "OK"))
-		alert.addButton(withTitle: String(localized: "Show in Finder"))
+
+		if !urls.isEmpty {
+			alert.addButton(withTitle: String(localized: "Show in Finder"))
+		}
 
 		return alert
 	}
@@ -183,12 +206,28 @@ private extension ServerReset.Kind {
 		}
 	}
 
-	var explanation: String {
-		switch self {
-		case .settings: String(localized: "The port, the address, the folders and the certificate stay as they are, and so does how long the server keeps chat, pictures and events. Accounts, chat and boards are not changed.")
-		case .accounts: String(localized: "Only “admin”, “guest” and the groups of a new server are left. You choose a new password for “admin” in the next step. The settings, the chat, the boards and the banned addresses stay.")
-		case .server: String(localized: "Everything is as on a new server afterwards, except for the port, the address, the folders and the certificate. You choose a new password for “admin” in the next step.")
+	/// What is different afterwards, and what somebody could expect to be gone.
+	func explanation(for contents: ServerReset.Contents) -> String {
+		let guest: String? = switch contents.guest {
+		case .none: nil
+		case .open: String(localized: "“guest” can log in without a password and download files.")
+		case .closed: String(localized: "“guest” had a password and is not created again.")
 		}
+		let password = String(localized: "You choose a new password for “admin” in the next step.")
+
+		let sentences: [String?] = switch self {
+		case .settings:
+			[String(localized: "The port, the address, the folders and the certificate stay as they are, and so does how long the server keeps chat, pictures and events. Accounts, chat and boards are not changed.")]
+		case .accounts:
+			[contents.guest == .open ? String(localized: "Only “admin”, “guest” and the groups of a new server are left.")
+				: String(localized: "Only “admin” and the groups of a new server are left."), guest, password,
+				String(localized: "The settings, the chat, the pictures and the bans stay, and so do the boards with what was set there for these accounts and groups, the invitation codes of “admin” and the applications for accounts.")]
+		case .server:
+			[String(localized: "Everything is as on a new server afterwards, except for the port, the address, the folders and the certificate."), guest, password,
+				contents.attachments.map { String(localized: "The pictures in the folder “\($0)” among the shared files stay there.") }]
+		}
+
+		return sentences.compactMap { $0 }.joined(separator: " ")
 	}
 
 	/// What is moved away, in numbers.

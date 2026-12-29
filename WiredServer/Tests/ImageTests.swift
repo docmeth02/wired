@@ -141,7 +141,8 @@ final class ImageTests: ServerAppTestCase {
 		let questions: [Question] = [.importInstallation(path: "/Library/Wired"), .restartAfterUpdate, .restartAfterChange, .quitWithoutSaving,
 			.changedByOthers(file: "wired.conf"), .replaceCertificate, .deleteAccount(name: "Mira")]
 			+ ServerReset.Kind.allCases.map {
-				.reset($0, ServerReset.Contents(settings: 12, accounts: 38, groups: 4, boards: 6, posts: 1284, lines: 15230, pictures: 310, bans: 7))
+				.reset($0, ServerReset.Contents(settings: 12, accounts: 38, groups: 4, boards: 6, posts: 1284, lines: 15230, pictures: 310, bans: 7,
+					guest: .open, attachments: "Attachments"))
 			}
 		var alerts = questions.map { AlertPrompter.alert(for: $0) }
 		let password = PasswordDialog(name: "admin")
@@ -152,6 +153,8 @@ final class ImageTests: ServerAppTestCase {
 		alerts.append(password.alert)
 		alerts.append(PasswordDialog(nameForReset: "admin").alert)
 		alerts.append(AlertPrompter.resetNotice(replaced: [URL(filePath: NSHomeDirectory() + "/Library/Application Support/Wired Server/Replaced Files/2027-01-04 20.15.00")]))
+		alerts.append(AlertPrompter.recoveryNotice(unused: []))
+		alerts.append(AlertPrompter.recoveryNotice(unused: [URL(filePath: NSHomeDirectory() + "/Library/Application Support/Wired Server/news 2027-01-04 20.15.00.unused")]))
 
 		// Without the window behind them, they can only be drawn light.
 		for (index, alert) in alerts.enumerated() {

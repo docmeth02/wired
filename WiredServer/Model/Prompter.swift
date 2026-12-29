@@ -28,5 +28,7 @@ protocol Prompter: AnyObject {
 	func newPassword(forAdministrator name: String) -> String?
 	/// Tells where everything is that a reset has replaced.
 	func announceReset(replaced urls: [URL])
+	/// Tells that a reset was interrupted and is undone, and where files are that were written meanwhile.
+	func announceRecovery(unused urls: [URL])
 	func show(_ error: any Error)
 }

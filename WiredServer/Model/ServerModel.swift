@@ -47,11 +47,14 @@ final class ServerModel {
 		guard !isLoaded, progress == nil else { return }
 
 		if ServerReset.isUnfinished {
-			run(String(localized: "Putting back the files of the server…"), task: ServerReset.undoUnfinished) { result in
-				if result != nil {
-					self.open()
-				} else {
-					self.quit()
+			run(String(localized: "Putting back the files of the server…"), task: ServerReset.recover) { result in
+				guard let result else { return self.quit() }
+
+				self.open()
+
+				if let outcome = result {
+					outcome.errors.forEach(self.prompter.show)
+					self.prompter.announceRecovery(unused: outcome.unused)
 				}
 			}
 
@@ -285,35 +288,19 @@ final class ServerModel {
 		}
 
 		run(String(localized: "Resetting the server…")) { [password] in
-			let wasRunning = WCServer.shared().isRunning()
-			let replaced: [URL]
+			ServerReset.perform(kind, password: password)
+		} completion: { outcome in
+			guard let outcome else { return }
 
-			do {
-				try ServerReset.stopServer()
-				// The server may have changed its files since the question.
-				replaced = try ServerReset(kind).perform(password: password)
-			} catch {
-				// Not with files of which only some could be put back.
-				if wasRunning, !ServerReset.isUnfinished {
-					try? WCServer.shared().start()
-				}
-
-				throw error
-			}
-
-			// The reset counts even if the server doesn't start.
-			return (replaced, wasRunning ? Result { try WCServer.shared().start() } : .success(()))
-		} completion: { result in
 			self.status.update()
+			outcome.errors.forEach(self.prompter.show)
 
-			guard let (replaced, start) = result else {
+			if outcome.isStuck {
 				// The next start tries it again.
-				if ServerReset.isUnfinished {
-					self.quit()
-				}
-
-				return
+				self.quit()
 			}
+
+			guard !outcome.replaced.isEmpty else { return }
 
 			// Changes of the settings that are not saved yet stay if only the accounts are new.
 			if kind != .accounts {
@@ -321,8 +308,7 @@ final class ServerModel {
 			}
 
 			self.accounts.load()
-			self.attempt { try start.get() }
-			self.prompter.announceReset(replaced: replaced)
+			self.prompter.announceReset(replaced: outcome.replaced)
 		}
 	}
 

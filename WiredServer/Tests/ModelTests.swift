@@ -786,6 +786,16 @@ final class ModelTests: ServerAppTestCase {
 			XCTAssertEqual(reset.buttons[1].keyEquivalent, "")
 			XCTAssertEqual(reset.informativeText.contains(1234.formatted()), kind != .accounts)
 			XCTAssertEqual(reset.informativeText.contains("Bans: can’t be counted"), kind == .server)
+			XCTAssertFalse(reset.informativeText.contains("“guest”"))
+
+			let withGuest = AlertPrompter.alert(for: .reset(kind, ServerReset.Contents(guest: .open, attachments: "Images"))).informativeText
+
+			XCTAssertEqual(withGuest.contains("“guest” can log in without a password and download files."), kind != .settings)
+			XCTAssertEqual(withGuest.contains("“Images”"), kind == .server)
+
+			let withPassword = AlertPrompter.alert(for: .reset(kind, ServerReset.Contents(guest: .closed))).informativeText
+
+			XCTAssertEqual(withPassword.contains("“guest” had a password and is not created again."), kind != .settings)
 		}
 
 		for dialog in [PasswordDialog(name: "admin"), PasswordDialog(nameForReset: "admin")] {
@@ -816,17 +826,16 @@ final class ModelTests: ServerAppTestCase {
 			button.action = #selector(ButtonSpy.press)
 		}
 
-		// Fields only pass the key on in a window that is open, which nobody sees here.
-		window.alphaValue = 0
-		window.ignoresMouseEvents = true
-		window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
-		window.orderBack(nil)
-
-		defer { window.orderOut(nil) }
-
+		// A field only passes the key on in a window that is open, which nobody sees here.
 		if let field {
+			window.alphaValue = 0
+			window.ignoresMouseEvents = true
+			window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+			window.orderBack(nil)
 			XCTAssertTrue(window.makeFirstResponder(field))
 		}
+
+		defer { window.orderOut(nil) }
 
 		window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
 			windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
