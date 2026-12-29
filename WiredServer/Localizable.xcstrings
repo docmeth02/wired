@@ -7512,6 +7512,35 @@
         }
       }
     },
+    "The new version stores the public chat for some days, also what people with old clients say. Please tell them, or switch it off under Advanced." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die neue Version speichert den öffentlichen Chat für einige Tage, auch was Personen mit alten Clients sagen. Bitte teilen Sie es ihnen mit, oder schalten Sie es unter „Erweitert“ aus."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La nouvelle version conserve le chat public pendant quelques jours, y compris ce que disent les personnes avec d’anciens clients. Veuillez les en informer, ou désactivez cette fonction sous « Avancé »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La nuova versione conserva la chat pubblica per alcuni giorni, compreso ciò che dicono le persone con client vecchi. Avvisale, oppure disattiva questa funzione in “Avanzate”."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいバージョンでは、公開チャットが数日間保存されます。古いクライアントを使っている人の発言も含まれます。その人たちに知らせるか、「拡張設定」でオフにしてください。"
+          }
+        }
+      }
+    },
     "The password must not be empty." : {
       "extractionState" : "manual",
       "localizations" : {

@@ -156,7 +156,7 @@ final class ImageTests: ServerAppTestCase {
 
 	/// The dialogs, which the system lays out.
 	func testDialogImages() async throws {
-		let questions: [Question] = [.importInstallation(path: "/Library/Wired"), .restartAfterUpdate, .restartAfterChange, .quitWithoutSaving,
+		let questions: [Question] = [.importInstallation(path: "/Library/Wired"), .restartAfterUpdate(storesChat: false), .restartAfterUpdate(storesChat: true), .restartAfterChange, .quitWithoutSaving,
 			.changedByOthers(file: "wired.conf"), .replaceCertificate, .deleteAccount(name: "Mira")]
 			+ ServerReset.Kind.allCases.map {
 				.reset($0, ServerReset.Contents(settings: 12, accounts: 38, groups: 4, boards: 6, posts: 1284, lines: 15230, pictures: 310, bans: 7,

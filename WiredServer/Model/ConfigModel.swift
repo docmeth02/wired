@@ -109,6 +109,14 @@ final class ConfigModel {
 	var newAccountsGroup = ""
 	var registration = Registration.invite
 	var storesChat = false
+
+	/// Whether the server stores the public chat from its next start on, and has never done so.
+	var beginsToStoreChat: Bool {
+		guard storesChat, let config else { return false }
+
+		return !FileManager.default.fileExists(atPath: config.path(forKey: "database"))
+	}
+
 	var chatDays = ""
 	var chatSize = ""
 	var allowsPictures = false

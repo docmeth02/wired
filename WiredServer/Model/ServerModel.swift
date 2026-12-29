@@ -112,7 +112,7 @@ final class ServerModel {
 
 		otherCopies.find(again: oldApplication != nil).forEach(prompter.report)
 
-		if WCServer.shared().needsRestartAfterUpdate(), prompter.confirms(.restartAfterUpdate) {
+		if WCServer.shared().needsRestartAfterUpdate(), prompter.confirms(.restartAfterUpdate(storesChat: config.beginsToStoreChat)) {
 			restart()
 		}
 	}

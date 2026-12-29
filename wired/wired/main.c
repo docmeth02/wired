@@ -339,6 +339,10 @@ int main(int argc, const char **argv) {
 	wd_pictures_start();
 	wd_accounts_finish_deletions();
 	
+	/* clients of Wired 1.1 do not tell their users */
+	if(wd_history_time() > 0 && wd_store_is_available())
+		wi_log_info(WI_STR("The public chat is stored, see \"history time\" in the configuration"));
+	
 	/* create server threads after privilege drop */
 	wd_block_signals();
 	wd_signals_init();

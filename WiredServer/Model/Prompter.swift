@@ -3,7 +3,8 @@ import Foundation
 /// What the user is asked before something happens.
 enum Question: Equatable {
 	case importInstallation(path: String)
-	case restartAfterUpdate
+	/// And whether the server begins to store the public chat with it, as it is from before 2.1.
+	case restartAfterUpdate(storesChat: Bool)
 	case restartAfterChange
 	case quitWithoutSaving
 	case changedByOthers(file: String)

@@ -705,10 +705,11 @@ final class ModelTests: ServerAppTestCase {
 	func testOpenedFromATemporaryPlace() async throws {
 		let first = try await openModel()
 
-		prompter.agreements = [.restartAfterUpdate]
+		prompter.agreements = [.restartAfterUpdate(storesChat: false)]
 		prompter.passwords = ["secret"]
+		XCTAssertTrue(first.config.beginsToStoreChat)
 		first.startOrStop()
-		try await wait { first.progress == nil && WCServer.shared().isRunning() }
+		try await wait { first.progress == nil && WCServer.shared().isRunning() && !first.config.beginsToStoreChat }
 
 		let process = WCServer.shared().processIdentifier()
 
@@ -740,7 +741,7 @@ final class ModelTests: ServerAppTestCase {
 
 		model.open()
 		try await wait { model.progress == nil }
-		XCTAssertEqual(prompter.questions, [.restartAfterUpdate])
+		XCTAssertEqual(prompter.questions, [.restartAfterUpdate(storesChat: false)])
 		XCTAssertNotEqual(WCServer.shared().processIdentifier(), process)
 	}
 

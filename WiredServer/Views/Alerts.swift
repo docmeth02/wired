@@ -78,9 +78,14 @@ final class AlertPrompter: Prompter {
 			alert.messageText = String(localized: "Do you want to import your existing Wired Classic server?")
 			alert.informativeText = String(localized: "The settings, accounts, news and files in \(path) are copied. The original is not changed.")
 			buttons = [String(localized: "Import"), String(localized: "Start New")]
-		case .restartAfterUpdate:
+		case .restartAfterUpdate(let storesChat):
 			alert.messageText = String(localized: "Do you want to restart the server?")
 			alert.informativeText = String(localized: "It still runs from the previous version of the application. A restart disconnects all users.")
+
+			if storesChat {
+				alert.informativeText += "\n\n" + String(localized: "The new version stores the public chat for some days, also what people with old clients say. Please tell them, or switch it off under Advanced.")
+			}
+
 			buttons = [String(localized: "Restart"), String(localized: "Later")]
 		case .restartAfterChange:
 			alert.messageText = String(localized: "Do you want to restart the server?")
