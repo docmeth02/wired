@@ -941,6 +941,41 @@ static int _wi_windows_set_mode(HANDLE handle, int mode) {
 
 
 
+/* Something that is not a link, but whose contents another part of the system has to bring, such as a file in the cloud. It
+   can only be read if it is opened as usual, and a link may have taken its place meanwhile. */
+
+static int _wi_windows_reopen(const char *string, int flags, const BY_HANDLE_FILE_INFORMATION *known) {
+	BY_HANDLE_FILE_INFORMATION	info;
+	HANDLE						handle;
+	int							fd;
+
+	fd = wi_windows_open(string, flags & ~(O_NOFOLLOW | O_CREAT | O_EXCL | O_TRUNC));
+
+	if(fd < 0)
+		return -1;
+
+	handle = (HANDLE) _get_osfhandle(fd);
+
+	if(!GetFileInformationByHandle(handle, &info) || info.dwVolumeSerialNumber != known->dwVolumeSerialNumber ||
+	   info.nFileIndexHigh != known->nFileIndexHigh || info.nFileIndexLow != known->nFileIndexLow) {
+		_close(fd);
+		errno = ELOOP;
+
+		return -1;
+	}
+
+	if((flags & O_TRUNC) && !SetEndOfFile(handle)) {
+		_wi_windows_fail(GetLastError());
+		_close(fd);
+
+		return -1;
+	}
+
+	return fd;
+}
+
+
+
 int wi_windows_open(const char *string, int flags, ...) {
 	SECURITY_ATTRIBUTES		security = { .nLength = sizeof(security) };
 	BY_HANDLE_FILE_INFORMATION	info;
@@ -1021,9 +1056,8 @@ int wi_windows_open(const char *string, int flags, ...) {
 		is_link = _wi_windows_is_link(handle);
 		CloseHandle(handle);
 
-		/* others have to be opened as usual before they can be read */
 		if(!is_link)
-			return wi_windows_open(string, flags & ~(O_NOFOLLOW | O_CREAT | O_EXCL | O_TRUNC));
+			return _wi_windows_reopen(string, flags, &info);
 
 		errno = ELOOP;
 
