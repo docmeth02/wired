@@ -76,6 +76,8 @@ struct ServerReset {
 	/// With another value, the server could delete what it has stored, or show files that were hidden.
 	private static let settingsOfContents = ["history time", "history size", "picture space", "connects time", "events time", "attachments",
 		"attachments folder", "ignore expression"]
+	/// Of these, those that are 0 for the server if nothing is there.
+	private static let numbersOfContents = ["history time", "history size", "picture space", "connects time", "events time", "attachments"]
 	/// Those that can be there more than once.
 	private static let lists = ["address", "tracker"]
 
@@ -205,8 +207,12 @@ struct ServerReset {
 		WCInstaller.setUserOf(config)
 
 		for key in settingsOfPlaces + (kind == .settings ? settingsOfContents : []) {
+			guard let values = settings[key], var value = values.last else { continue }
+
+			if value.isEmpty && numbersOfContents.contains(key) { value = "0" }
+
 			// Without a path, these two are not written. Everything else needs one, or takes the default.
-			guard let values = settings[key], let value = values.last, !value.isEmpty || ["pid", "status"].contains(key) else { continue }
+			guard !value.isEmpty || ["pid", "status"].contains(key) else { continue }
 
 			if key == "port", (try? WCServer.shared().checkPort(Int32(value) ?? 0)) == nil { continue }
 

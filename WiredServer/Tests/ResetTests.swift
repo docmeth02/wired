@@ -242,6 +242,8 @@ final class ResetTests: ServerAppTestCase {
 		try write("banner", to: "banner-1.png")
 		changes.forEach { config.setString($1, forKey: $0) }
 		config.setString("banner-1.png", forKey: "banner")
+		// No limit, like 0.
+		config.setArray([""], forKey: "picture space")
 		try config.save()
 		model.config.read()
 		// This one is given up.
@@ -251,8 +253,8 @@ final class ResetTests: ServerAppTestCase {
 		let requests = prompter.passwordRequests
 		let numbers = try await reset(model, .settings)
 
-		// The name, the number of downloads, the banner and Bonjour.
-		XCTAssertEqual(numbers, ServerReset.Contents(settings: 4))
+		// The name, the number of downloads, the banner, Bonjour, and how the 0 is written.
+		XCTAssertEqual(numbers, ServerReset.Contents(settings: 5))
 		XCTAssertTrue(prompter.errors.isEmpty, "\(prompter.errors)")
 		XCTAssertEqual(prompter.passwordRequests, requests)
 
@@ -267,6 +269,7 @@ final class ResetTests: ServerAppTestCase {
 			XCTAssertEqual(new.string(forKey: key), standard.string(forKey: key), key)
 		}
 
+		XCTAssertEqual(new.string(forKey: "picture space"), "0")
 		XCTAssertEqual(new.string(forKey: "user"), NSUserName())
 		XCTAssertEqual(model.config.name, standard.string(forKey: "name"))
 
@@ -310,6 +313,8 @@ final class ResetTests: ServerAppTestCase {
 		let model = try await openModel()
 
 		try await start(model)
+		// The last ones that it creates.
+		try await wait { ["pictures/.wired-pictures", "files/Attachments/.wired/attachments"].allSatisfy { FileManager.default.fileExists(atPath: self.path($0)) } }
 
 		// The server writes the others whenever it starts.
 		let ownFiles = /database.*|files\.index|wired\.(log|status|pid)/
