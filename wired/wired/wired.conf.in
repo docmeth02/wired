@@ -20,11 +20,13 @@ description = Wired Server
 # (default 2000)
 port = 2000
 
-# Name or id of the user that the server should operate as.
+# Name or id of the user that the server should operate as. On Windows,
+# it is always the one who starts the server.
 # (default: the user who starts the server)
 user = @WD_USER@
 
-# Name or id of the group that the server should operate as.
+# Name or id of the group that the server should operate as. Not used
+# on Windows.
 # (default: the group of the user who starts the server)
 group = @WD_GROUP@
 
@@ -76,7 +78,7 @@ legacy tls = no
 
 # If set, enables the use of Zeroconf service publication to allow
 # clients on the local network to automatically find the server.
-# Only available on Mac OS X.
+# Only available on macOS and Windows.
 # (default "no")
 zeroconf = @zeroconf@
 

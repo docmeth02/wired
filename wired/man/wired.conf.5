@@ -247,7 +247,7 @@ Example: url = wired://my.server.com/, url = wired://[2001:db8::1]:2000/
 .It Va user
 Name or id of the user that
 .Xr wired 8
-should operate as. The default is the user who starts the server.
+should operate as. The default is the user who starts the server, which is always the case on Windows.
 .Pp
 Example: user = wired
 .It Va users
@@ -256,7 +256,7 @@ Path to the users file. Its format is described in
 .Pp
 Example: users = users
 .It Va zeroconf
-If set, enables the use of Zeroconf service publication to allow clients on the local network to automatically find the server. Only available on Mac OS X. The default is no.
+If set, enables the use of Zeroconf service publication to allow clients on the local network to automatically find the server. Only available on macOS and Windows. The default is no.
 .Pp
 Example: zeroconf = yes
 .El

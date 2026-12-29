@@ -7,6 +7,12 @@ if(NOT HAVE_CORESERVICES_CORESERVICES_H)
 	find_library(UNISTRING_LIBRARY unistring REQUIRED)
 endif()
 
+if(WIN32)
+	set(WIRED_LIBRARY libwired-objects)
+else()
+	set(WIRED_LIBRARY libwired)
+endif()
+
 set(WD_USER "" CACHE STRING "User that wired switches to when started as root")
 set(WD_GROUP "daemon" CACHE STRING "Group that wired switches to when started as root")
 
@@ -28,20 +34,31 @@ add_executable(wired ${sources})
 target_include_directories(wired PRIVATE ${CMAKE_CURRENT_BINARY_DIR} wired)
 target_compile_definitions(wired PRIVATE HAVE_CONFIG_H WD_ROOT="${WIRED_ROOT}")
 target_compile_options(wired PRIVATE -Wall -Wno-unknown-pragmas)
-target_link_libraries(wired PRIVATE libwired ${UNISTRING_LIBRARY})
+
+if(WIN32)
+	# Its header otherwise expects a DLL.
+	target_compile_definitions(wired PRIVATE IN_LIBUNISTRING)
+endif()
+
+target_link_libraries(wired PRIVATE ${WIRED_LIBRARY} ${UNISTRING_LIBRARY})
+
+if(WIN32)
+	# announces the server in the network
+	target_link_libraries(wired PRIVATE dnsapi)
+endif()
 
 if(BUILD_TESTING)
 	add_executable(wired-tests test/test.c wired/logins.c wired/passwords.c)
 	target_include_directories(wired-tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR} wired)
 	target_compile_definitions(wired-tests PRIVATE HAVE_CONFIG_H)
 	target_compile_options(wired-tests PRIVATE -Wall -Wno-unknown-pragmas)
-	target_link_libraries(wired-tests PRIVATE libwired)
+	target_link_libraries(wired-tests PRIVATE ${WIRED_LIBRARY})
 	add_test(NAME wired-parts COMMAND wired-tests)
 endif()
 
 set(wireddir "${WIRED_ROOT}")
 
-if(HAVE_DNSSERVICEREGISTER)
+if(HAVE_DNSSERVICEREGISTER OR WIN32)
 	set(zeroconf "yes")
 else()
 	set(zeroconf "no")

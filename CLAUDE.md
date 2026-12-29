@@ -39,6 +39,7 @@ scripts/test-linux.sh [-a arm64|amd64] [-s] [-- ctest options]   # build and tes
 ```
 
 - On Linux only `libwired`, `wired`, `trackerd` and `wire` are built, with OpenSSL linked dynamically and libunistring in place of CoreFoundation. `cmake --install` works only there; its services, users and `wired-setup` are in `linux/`.
+- On Windows only `libwired` and `wired` are built, with MinGW (UCRT64 of MSYS2). `libwired/windows` has the functions of POSIX that are missing there: paths with a drive are `/C:/folder/file` inside the programs, everything else is relative, and characters that Windows forbids in names are stored as others. Signals are named events. `tests/integration/system.py` has the same for the tests.
 - Never build inside the source folders. Use a sanitizer build when testing changes to C code.
 - The version of all programs is that of `project()` in `CMakeLists.txt`.
 - `cmake/WiredConfig.cmake` generates `config.h`; `cmake/WiredBundle.cmake` compiles xibs and assembles localised resources. The libwired features (`WI_SSL`, `WI_RSA`, `WI_P7`, `WI_PTHREADS`, ...) are set in `libwired/CMakeLists.txt`.

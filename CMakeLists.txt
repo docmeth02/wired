@@ -117,15 +117,12 @@ include(CTest)
 include(cmake/WiredConfig.cmake)
 
 add_subdirectory(libwired)
-
-# Only clients run on Windows, and all that they need from here is the library.
-if(WIN32)
-	return()
-endif()
-
 add_subdirectory(wired)
-add_subdirectory(trackerd)
-add_subdirectory(wire)
+
+if(NOT WIN32)
+	add_subdirectory(trackerd)
+	add_subdirectory(wire)
+endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	add_subdirectory(linux)
@@ -149,9 +146,14 @@ endif()
 
 if(BUILD_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run.py)
 	find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+	if(TARGET trackerd)
+		set(trackerd_variable ";TRACKERD_BIN=$<TARGET_FILE:trackerd>")
+	endif()
+
 	add_test(NAME integration COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run.py)
 	set_tests_properties(integration PROPERTIES
-		ENVIRONMENT "WIRED_BIN=$<TARGET_FILE:wired>;TRACKERD_BIN=$<TARGET_FILE:trackerd>")
+		ENVIRONMENT "WIRED_BIN=$<TARGET_FILE:wired>${trackerd_variable}")
 endif()
 
 if(BUILD_TESTING AND TARGET WiredClient)
@@ -165,7 +167,7 @@ if(BUILD_TESTING AND TARGET WiredClient)
 		ENVIRONMENT "CLIENT_APP=$<TARGET_BUNDLE_DIR:WiredClient>;CLIENT_CONSOLE=$<CONFIG:Debug>;UIDRIVER_LIBRARY=$<TARGET_FILE:uidriver>;WIRED_BIN=$<TARGET_FILE:wired>")
 endif()
 
-if(BUILD_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/wire/run.py)
+if(BUILD_TESTING AND TARGET wire AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/wire/run.py)
 	find_package(Python3 REQUIRED COMPONENTS Interpreter)
 	add_test(NAME wire COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/wire/run.py)
 	set_tests_properties(wire PROPERTIES
