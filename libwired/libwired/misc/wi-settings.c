@@ -564,21 +564,21 @@ wi_boolean_t _wi_settings_set_time_interval(wi_settings_t *settings, wi_uinteger
 /* like a missing setting, an empty value is 0 */
 
 static wi_boolean_t _wi_settings_parse_number(wi_string_t *value, wi_uinteger_t limit, wi_uinteger_t *number) {
-	const char		*cstring;
-	char			*end;
-	unsigned long	ul;
+	const char			*cstring;
+	char				*end;
+	unsigned long long	ull;
 	
 	cstring	= wi_string_cstring(value);
 	errno	= 0;
-	ul		= strtoul(cstring, &end, 0);
+	ull		= strtoull(cstring, &end, 0);
 	
-	if(*end != '\0' || errno == ERANGE || ul > limit || cstring[0] == '-') {
+	if(*end != '\0' || errno == ERANGE || ull > limit || cstring[0] == '-') {
 		wi_error_set_libwired_error(WI_ERROR_SETTINGS_INVALIDNUMBER);
 		
 		return false;
 	}
 	
-	*number = ul;
+	*number = ull;
 	
 	return true;
 }

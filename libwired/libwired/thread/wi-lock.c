@@ -43,6 +43,10 @@
 #include <wired/wi-string.h>
 #include <wired/wi-runtime.h>
 
+#if defined(__APPLE__) || defined(_WIN32)
+#define WI_CONDITIONS_WAIT_FOR_TIME		1
+#endif
+
 struct _wi_lock {
 	wi_runtime_base_t					base;
 	
@@ -449,7 +453,7 @@ wi_condition_lock_t * wi_condition_lock_init(wi_condition_lock_t *lock) {
 wi_condition_lock_t * wi_condition_lock_init_with_condition(wi_condition_lock_t *lock, int condition) {
 #ifdef WI_PTHREADS
 	pthread_mutexattr_t		attr;
-#ifndef __APPLE__
+#ifndef WI_CONDITIONS_WAIT_FOR_TIME
 	pthread_condattr_t		cond_attr;
 #endif
 	int						err;
@@ -463,8 +467,8 @@ wi_condition_lock_t * wi_condition_lock_init_with_condition(wi_condition_lock_t 
 	if((err = pthread_mutexattr_destroy(&attr)) != 0)
 		WI_ASSERT(0, "pthread_mutexattr_destroy: %s", strerror(err));
 
-	/* on macOS, conditions have no clock of their own, but can wait for a time instead of until a time */
-#ifdef __APPLE__
+	/* on macOS and Windows, conditions have no clock of their own, but can wait for a time instead of until a time */
+#ifdef WI_CONDITIONS_WAIT_FOR_TIME
 	if((err = pthread_cond_init(&lock->cond, NULL)) != 0)
 		WI_ASSERT(0, "pthread_cond_init: %s", strerror(err));
 #else
@@ -522,7 +526,7 @@ void wi_condition_lock_lock(wi_condition_lock_t *lock) {
 static int _wi_condition_lock_wait_until(wi_condition_lock_t *lock, wi_time_interval_t deadline) {
 	struct timespec		ts;
 	
-#ifdef __APPLE__
+#ifdef WI_CONDITIONS_WAIT_FOR_TIME
 	wi_time_interval_t	interval;
 	
 	interval = deadline - wi_monotonic_time_interval();
