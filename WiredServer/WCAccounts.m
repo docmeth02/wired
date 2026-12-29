@@ -375,6 +375,26 @@
 
 
 
+/* For one that takes the place of another. What the server knows about the identity belongs to it then. */
+- (NSString *)recordWithIdentityOfAccount:(WCAccount *)account {
+	NSMutableArray		*fields;
+	NSString			*identity;
+	
+	fields		= [NSMutableArray arrayWithArray:[self _fieldsWithoutIdentity]];
+	identity	= [account _identityInFields:account->_fields];
+	
+	if(identity) {
+		while([fields count] < WCAccountNamedFields)
+			[fields addObject:@""];
+		
+		[fields insertObject:identity atIndex:WCAccountNamedFields];
+	}
+	
+	return [self _recordFromFields:fields];
+}
+
+
+
 #pragma mark -
 
 - (void)setType:(WCAccountType)type {

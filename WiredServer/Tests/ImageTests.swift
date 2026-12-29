@@ -56,6 +56,8 @@ final class ImageTests: ServerAppTestCase {
 		try await draw(model, name: "advanced-new", showing: "Bandwidth")
 		model.show(.system)
 		try await draw(model, name: "system", showing: "Data folder")
+		try await draw(Form { ResetSection(model: model) }.formStyle(.grouped), name: "system-reset", size: NSSize(width: 620, height: 400),
+			showing: ["Restore Default Settings", "Reset Accounts and Permissions", "Reset Server", "The shared files are never touched"])
 		model.show(.log)
 		try await draw(model, name: "log-empty")
 	}
@@ -138,12 +140,17 @@ final class ImageTests: ServerAppTestCase {
 	func testDialogImages() async throws {
 		let questions: [Question] = [.importInstallation(path: "/Library/Wired"), .restartAfterUpdate, .restartAfterChange, .quitWithoutSaving,
 			.changedByOthers(file: "wired.conf"), .replaceCertificate, .deleteAccount(name: "Mira")]
+			+ ServerReset.Kind.allCases.map {
+				.reset($0, ServerReset.Contents(settings: 12, accounts: 38, groups: 4, boards: 6, posts: 1284, lines: 15230, pictures: 310, bans: 7))
+			}
 		var alerts = questions.map { AlertPrompter.alert(for: $0) }
 		let password = PasswordDialog(name: "admin")
 
 		alerts.append(AlertPrompter.refusal(of: "guest"))
 		alerts.append(AlertPrompter.takeover(from: "Wired Server"))
 		alerts.append(password.alert)
+		alerts.append(PasswordDialog(nameForReset: "admin").alert)
+		alerts.append(AlertPrompter.resetNotice(replaced: [URL(filePath: NSHomeDirectory() + "/Library/Application Support/Wired Server/Replaced Files/2027-01-04 20.15.00")]))
 
 		// Without the window behind them, they can only be drawn light.
 		for (index, alert) in alerts.enumerated() {

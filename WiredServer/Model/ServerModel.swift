@@ -41,6 +41,18 @@ final class ServerModel {
 	func open() {
 		guard !isLoaded, progress == nil else { return }
 
+		if ServerReset.isUnfinished {
+			run(String(localized: "Putting back the files of the server…"), task: ServerReset.undoUnfinished) { result in
+				if result != nil {
+					self.open()
+				} else {
+					self.quit()
+				}
+			}
+
+			return
+		}
+
 		if WCInstaller.isInstalled() {
 			load()
 
@@ -56,8 +68,8 @@ final class ServerModel {
 			} else {
 				try WCInstaller.installDefaults()
 			}
-		} completion: { success in
-			if success {
+		} completion: { result in
+			if result != nil {
 				self.load()
 			} else {
 				self.quit()
@@ -144,8 +156,9 @@ final class ServerModel {
 		}
 	}
 
-	/// Runs what takes a while, and shows the message meanwhile.
-	private func run(_ message: String, task: @escaping @Sendable () throws -> Void, completion: @escaping @MainActor (Bool) -> Void) {
+	/// Runs what takes a while, and shows the message meanwhile. The result is `nil` if it failed.
+	private func run<Value: Sendable>(_ message: String, task: @escaping @Sendable () throws -> Value,
+		completion: @escaping @MainActor (Value?) -> Void) {
 		progress = message
 
 		DispatchQueue.global(qos: .userInitiated).async {
@@ -155,9 +168,10 @@ final class ServerModel {
 				MainActor.assumeIsolated {
 					self.progress = nil
 
-					let success = self.attempt { try result.get() }
+					var value: Value?
 
-					completion(success)
+					self.attempt { value = try result.get() }
+					completion(value)
 
 					if self.isQuitting {
 						self.finishQuitting()
@@ -240,6 +254,65 @@ final class ServerModel {
 	func didSaveFiles() {
 		if WCServer.shared().isRunning() {
 			reloadConfiguration()
+		}
+	}
+
+	// MARK: - Reset
+
+	/// Also works if nobody can log in any more, or if the application can't read the accounts or the settings. A running
+	/// server is stopped meanwhile.
+	func reset(_ kind: ServerReset.Kind) {
+		var reset: ServerReset?
+		var password: String?
+
+		guard isLoaded, progress == nil, attempt({ reset = try ServerReset(kind) }), let reset,
+			prompter.confirms(.reset(kind, reset.contents)) else { return }
+
+		if kind != .settings {
+			password = prompter.newPassword(forAdministrator: ServerReset.administrator)
+
+			guard password != nil else { return }
+		}
+
+		run(String(localized: "Resetting the server…")) { [password] in
+			let wasRunning = WCServer.shared().isRunning()
+			let replaced: [URL]
+
+			do {
+				try ServerReset.stopServer()
+				// The server may have changed its files since the question.
+				replaced = try ServerReset(kind).perform(password: password)
+			} catch {
+				// Not with files of which only some could be put back.
+				if wasRunning, !ServerReset.isUnfinished {
+					try? WCServer.shared().start()
+				}
+
+				throw error
+			}
+
+			// The reset counts even if the server doesn't start.
+			return (replaced, wasRunning ? Result { try WCServer.shared().start() } : .success(()))
+		} completion: { result in
+			self.status.update()
+
+			guard let (replaced, start) = result else {
+				// The next start tries it again.
+				if ServerReset.isUnfinished {
+					self.quit()
+				}
+
+				return
+			}
+
+			// Changes of the settings that are not saved yet stay if only the accounts are new.
+			if kind != .accounts {
+				self.config.read()
+			}
+
+			self.accounts.load()
+			self.attempt { try start.get() }
+			self.prompter.announceReset(replaced: replaced)
 		}
 	}
 

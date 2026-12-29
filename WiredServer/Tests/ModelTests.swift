@@ -726,6 +726,16 @@ final class ModelTests: ServerAppTestCase {
 			XCTAssertEqual(AlertPrompter.alert(for: question).buttons.last?.keyEquivalent, "\u{1B}")
 		}
 
+		for kind in ServerReset.Kind.allCases {
+			let reset = AlertPrompter.alert(for: .reset(kind, ServerReset.Contents(settings: 1234, bans: nil)))
+
+			XCTAssertEqual(reset.buttons.map(\.title), ["Cancel", kind == .settings ? "Restore" : "Reset"])
+			XCTAssertEqual(reset.buttons[0].keyEquivalent, "\r")
+			XCTAssertEqual(reset.buttons[1].keyEquivalent, "")
+			XCTAssertEqual(reset.informativeText.contains(1234.formatted()), kind != .accounts)
+			XCTAssertEqual(reset.informativeText.contains("Bans: can’t be counted"), kind == .server)
+		}
+
 		let dialog = PasswordDialog(name: "admin")
 
 		XCTAssertNil(dialog.password())

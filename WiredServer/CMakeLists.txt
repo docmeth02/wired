@@ -107,9 +107,11 @@ if(BUILD_TESTING)
 	wired_server_commands(server_commands ${test_folder} ${test_folder})
 	add_custom_command(TARGET wired-server-app-tests POST_BUILD ${server_commands} VERBATIM)
 
+	find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
 	# TextTests looks for the texts of the shared sources too.
 	string(REPLACE ";" ":" shared_sources "${shared}")
 	wired_add_swift_tests(wired-server-app-tests wired-server-app SOURCES ${tests} ENVIRONMENT
 		"WIRED_SERVER_SOURCES=${CMAKE_CURRENT_SOURCE_DIR}" "WIRED_SERVER_TEXTS=${texts}"
-		"WIRED_SERVER_SHARED_SOURCES=${shared_sources}")
+		"WIRED_SERVER_SHARED_SOURCES=${shared_sources}" "PYTHON=${Python3_EXECUTABLE}")
 endif()

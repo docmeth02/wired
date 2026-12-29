@@ -9,6 +9,7 @@ enum Question: Equatable {
 	case changedByOthers(file: String)
 	case replaceCertificate
 	case deleteAccount(name: String)
+	case reset(ServerReset.Kind, ServerReset.Contents)
 }
 
 /// The dialogs. They wait for the answer, because saving and quitting go on with it; tests answer them instead.
@@ -21,5 +22,9 @@ protocol Prompter: AnyObject {
 	func announceTakeover(from application: String)
 	/// The new password for an account that must have one, or `nil`.
 	func password(forAdministrator name: String) -> String?
+	/// The one that the account gets with a reset, or `nil` if nothing shall happen.
+	func newPassword(forAdministrator name: String) -> String?
+	/// Tells where everything is that a reset has replaced.
+	func announceReset(replaced urls: [URL])
 	func show(_ error: any Error)
 }

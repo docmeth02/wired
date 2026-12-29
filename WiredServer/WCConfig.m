@@ -140,6 +140,7 @@
 			@"news",				@"news",
 			@"banlist",				@"banlist",
 			@"database",			@"database",
+			@"pictures",			@"picture folder",
 			@"etc/certificate.pem",	@"certificate",
 			@"invite",				@"new accounts",
 			@"720",					@"connects time",
@@ -149,10 +150,18 @@
 			@"yes",					@"pictures",
 			@"1000000000",			@"picture space",
 			@"yes",					@"attachments",
+			@"Attachments",			@"attachments folder",
 			NULL];
 	});
 	
 	return values;
+}
+
+
+
+/* Those in the file */
+- (NSArray *)keys {
+	return [_values allKeys];
 }
 
 

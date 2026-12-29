@@ -100,6 +100,10 @@ NEWS
 - A change of an account fails if another program keeps the files locked,
   instead of overwriting its changes
 - A reload applies to all users at once
+- Wired Classic Server can go back to the default settings, to the accounts and
+  groups of a new server, or to a new server altogether, also if nobody can log in
+  as administrator any more. The shared files stay as they are, and what is
+  replaced is kept in the folder "Replaced Files"
 - Replace what is not valid UTF-8 in commands, names of files and stored data,
   as it made the original client discard the messages of others
 

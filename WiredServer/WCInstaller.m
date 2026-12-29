@@ -38,7 +38,6 @@
 
 @interface WCInstaller(Private)
 
-+ (NSString *)_defaultsPath;
 + (NSString *)_newPath;
 + (BOOL)_createFolders:(NSError **)error;
 + (BOOL)_copyItemAtPath:(NSString *)path toName:(NSString *)name error:(NSError **)error;
@@ -54,12 +53,6 @@
 
 
 @implementation WCInstaller(Private)
-
-+ (NSString *)_defaultsPath {
-	return [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Defaults"];
-}
-
-
 
 /* Everything is prepared here and then renamed, so that an incomplete data folder never exists */
 + (NSString *)_newPath {
@@ -120,7 +113,7 @@
 	NSString	*name;
 	
 	for(name in [NSArray arrayWithObjects:@"files", @"banlist", @"groups", @"news", @"users", NULL]) {
-		if(![self _copyItemAtPath:[[self _defaultsPath] stringByAppendingPathComponent:name] toName:name error:error])
+		if(![self _copyItemAtPath:[self pathOfDefault:name] toName:name error:error])
 			return NO;
 		
 		if(![name isEqualToString:@"files"] && ![self _protectItem:name error:error])
@@ -143,7 +136,7 @@
 	if([[NSFileManager defaultManager] fileExistsAtPath:path])
 		return YES;
 	
-	if(![self _copyItemAtPath:[[self _defaultsPath] stringByAppendingPathComponent:@"groups"] toName:@"groups" error:error])
+	if(![self _copyItemAtPath:[self pathOfDefault:@"groups"] toName:@"groups" error:error])
 		return NO;
 	
 	groups = [[[WCAccounts alloc] initWithContentsOfFile:path type:WCAccountGroup error:error] autorelease];
@@ -157,8 +150,7 @@
 
 
 + (WCConfig *)_configFromPath:(NSString *)path error:(NSError **)error {
-	WCConfig		*config;
-	struct group	*group;
+	WCConfig	*config;
 	
 	if(![self _copyItemAtPath:[path stringByAppendingPathComponent:@"etc/wired.conf"] toName:@"etc/wired.conf" error:error] ||
 	   ![self _protectItem:@"etc/wired.conf" error:error])
@@ -167,11 +159,7 @@
 	config = [[[WCConfig alloc] initWithContentsOfFile:[[self _newPath] stringByAppendingPathComponent:@"etc/wired.conf"]
 												 error:error] autorelease];
 	
-	/* The server runs as the user who opened the application */
-	group = getgrgid(getgid());
-	[config setString:NSUserName() forKey:@"user"];
-	[config setString:group ? [NSString stringWithUTF8String:group->gr_name] : [NSString stringWithFormat:@"%u", getgid()]
-			   forKey:@"group"];
+	[self setUserOfConfig:config];
 	
 	return config;
 }
@@ -300,8 +288,27 @@
 
 #pragma mark -
 
+/* A file of a new server */
++ (NSString *)pathOfDefault:(NSString *)name {
+	return [[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Defaults"] stringByAppendingPathComponent:name];
+}
+
+
+
+/* The server runs as the user who opened the application */
++ (void)setUserOfConfig:(WCConfig *)config {
+	struct group	*group;
+	
+	group = getgrgid(getgid());
+	[config setString:NSUserName() forKey:@"user"];
+	[config setString:group ? [NSString stringWithUTF8String:group->gr_name] : [NSString stringWithFormat:@"%u", getgid()]
+			   forKey:@"group"];
+}
+
+
+
 + (WCAccounts *)defaultGroups:(NSError **)error {
-	return [[[WCAccounts alloc] initWithContentsOfFile:[[self _defaultsPath] stringByAppendingPathComponent:@"groups"]
+	return [[[WCAccounts alloc] initWithContentsOfFile:[self pathOfDefault:@"groups"]
 												  type:WCAccountGroup
 												 error:error] autorelease];
 }
@@ -314,7 +321,7 @@
 	if(![self _createFolders:error])
 		return NO;
 	
-	config = [self _configFromPath:[self _defaultsPath] error:error];
+	config = [self _configFromPath:[self pathOfDefault:@""] error:error];
 	
 	if(config && [config save:error] && [self _copyDefaults:error] && [self _finish:error])
 		return YES;

@@ -18,22 +18,6 @@ final class UpgradeTests: ServerAppTestCase {
 		WCSettings.shared().reload()
 	}
 
-	private func contents() throws -> [String: Data] {
-		var contents: [String: Data] = [:]
-
-		for name in try FileManager.default.subpathsOfDirectory(atPath: path("")) {
-			var isDirectory: ObjCBool = false
-
-			FileManager.default.fileExists(atPath: path(name), isDirectory: &isDirectory)
-
-			if !isDirectory.boolValue {
-				contents[name] = try Data(contentsOf: URL(filePath: path(name)))
-			}
-		}
-
-		return contents
-	}
-
 	func testChangingOneSettingKeepsEverythingElse() async throws {
 		try useData("1.4.2")
 
