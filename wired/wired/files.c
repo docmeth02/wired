@@ -45,6 +45,7 @@
 #include <wired/wired.h>
 
 #include "accounts.h"
+#include "attachments.h"
 #include "commands.h"
 #include "events.h"
 #include "files.h"
@@ -89,6 +90,7 @@ static void									wd_files_update_index(wi_timer_t *);
 static void									wd_files_update_index_size(void);
 static wi_boolean_t							wd_files_index_should_start(void);
 static wi_boolean_t							wd_files_index_should_repeat(wd_settings_t *);
+static wi_boolean_t							wd_files_is_removed_attachment(wi_string_t *);
 static void									wd_files_index_thread(wi_runtime_instance_t *);
 static void									wd_files_index_files_folder(wd_settings_t *);
 static void									wd_files_set_totals(wi_uinteger_t, wi_file_offset_t);
@@ -907,7 +909,8 @@ static void wd_files_search_index(wi_string_t *query) {
 			if(length != WI_NOT_FOUND) {
 				string = wi_string_by_deleting_characters_to_index(string, length);
 				
-				wd_reply(420, WI_STR("%@"), wd_files_string_for_user(string, WD_FILES_RECORD_SEPARATORS, user));
+				if(!wd_files_is_removed_attachment(string))
+					wd_reply(420, WI_STR("%@"), wd_files_string_for_user(string, WD_FILES_RECORD_SEPARATORS, user));
 			}
 		}
 
@@ -918,6 +921,26 @@ static void wd_files_search_index(wi_string_t *query) {
 	wi_release(pool);
 
 	wd_reply(421, WI_STR("Done"));
+}
+
+
+
+/* The server deletes the file of a picture that not everybody can see any more, but the index still has its name. Their names
+   begin with a number, so most files need no look at the disk. */
+static wi_boolean_t wd_files_is_removed_attachment(wi_string_t *record) {
+	wi_string_t		*path;
+	const char		*name;
+	struct stat		sb;
+	
+	path	= wi_string_substring_to_index(record, wi_string_index_of_char(record, WD_FIELD_SEPARATOR, 0));
+	name	= wi_string_cstring(wi_string_last_path_component(path));
+	
+	if(!isdigit((unsigned char) *name))
+		return false;
+	
+	path = wd_files_real_path(path);
+	
+	return (lstat(wi_string_cstring(path), &sb) < 0 && (errno == ENOENT || errno == ENOTDIR) && wd_attachments_contain_path(path, true));
 }
 
 

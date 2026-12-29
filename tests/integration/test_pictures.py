@@ -624,6 +624,22 @@ class BoardPicturesTest(PicturesTestCase):
         self.assertEqual("1", self.boards(guest)[board]["public"])
         self.assertEqual(1, len(self.attachments(server)))
 
+    def test_search_after_closing(self):
+        """The index still has the files that the server has deleted."""
+        server = self.start_pictures(config={"index": "files.index", "search method": "index"})
+        admin, member, guest = self.pictures(server, "admin"), self.pictures(server), self.pictures(server, "guest")
+        board = self.create(admin)
+        self.write(member, "b" + board, "text", "pictures=" + self.attach(server, member, name="Secret.png"))
+        self.show(member, self.attach(server, member, name="Secret.png"))
+        self.wait_attachments(server, 2)
+        server.write("files/1-Secret.txt", "text")
+        count = server.log().count("Indexed")
+        server.send_signal(signal.SIGUSR2)
+        server.wait_log("Indexed", count + 1, timeout=120)
+        self.assertEqual(3, len(guest.search("Secret")))
+        self.assertEqual(0, admin.run("EDITBOARD", board, "closed=1").code)
+        self.assertEqual(["/1-Secret.txt"] + ["/" + path for path in self.attachments(server)], sorted(guest.search("Secret")))
+
     def test_changes_of_accounts(self):
         server = self.start_pictures()
         admin, member = self.pictures(server, "admin"), self.pictures(server)
