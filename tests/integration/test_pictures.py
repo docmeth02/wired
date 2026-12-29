@@ -126,6 +126,8 @@ class PicturesTestCase(BoardsTestCase):
         """The database only forgets the picture when the file is gone, and the log doesn't repeat it."""
         if system.user_id() == 0:
             self.skipTest("root can write everywhere")
+        if system.WINDOWS:
+            self.skipTest("the owner of a file can delete it there, whatever the folder allows")
         member = self.pictures(server)
         system.chmod(folder, 0o500)
         self.addCleanup(lambda: os.path.isdir(folder) and system.chmod(folder, 0o700))
@@ -943,7 +945,7 @@ class StorageTest(PicturesTestCase):
         number = self.attach(server, member)
         self.show(member, number)
         server.stop()
-        os.rename(server.path("database"), server.path("moved"))
+        system.move_database(server.path("database"), server.path("moved"))
         server.start()
         member = self.pictures(server)
         self.assertNotIn("pictures", member.extension)
@@ -958,7 +960,7 @@ class StorageTest(PicturesTestCase):
         member, plain = self.pictures(server), self.plain(server)
         number, second = self.attach(server, member), self.attach(server, member)
         self.show(member, number)
-        os.rename(server.path("database"), server.path("moved"))
+        system.move_database(server.path("database"), server.path("moved"))
         os.mkdir(server.path("database"))
         self.assertEqual(500, member.run("ATTACH", "a.png", 100).code)
         self.assertNotIn("pictures", self.pictures(server).extension)
@@ -1119,7 +1121,7 @@ class OtherDatabaseTest(PicturesTestCase, MaintenanceTestCase):
         entries = [self.show(member, number) for number in numbers]
         server.stop()
         shutil.rmtree(server.file("Attachments", time.strftime("%Y-%m")))
-        os.rename(server.path("database"), server.path("moved"))
+        system.move_database(server.path("database"), server.path("moved"))
         os.mkdir(server.path("database"))
         server.start()
         os.rmdir(server.path("database"))

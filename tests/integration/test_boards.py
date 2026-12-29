@@ -9,6 +9,7 @@ import time
 import unittest
 
 import client
+import system
 from harness import account_line, group_fields, user_fields, wait_until
 from test_history import DATE, HistoryTestCase
 from test_rights import MANAGER, RightsTestCase, rights_line
@@ -524,7 +525,7 @@ class AccessTest(BoardsTestCase):
         server = self.start_boards(users=rights_line(user_fields("lonely", "secret"), "read-boards=0"))
         admin, lonely = self.extended(server, "admin", "secret"), self.member(server, "lonely")
         board = self.create(admin)
-        os.rename(server.path("database"), server.path("moved"))
+        system.move_database(server.path("database"), server.path("moved"))
         self.edit(server, "users", lambda text: text.replace("read-boards=0", "read-boards=1"))
         self.reload(server)
         lonely.wait_for(602)
@@ -573,7 +574,7 @@ class AccessTest(BoardsTestCase):
         admin, member = self.extended(server, "admin", "secret"), self.member(server)
         board = self.create(admin)
         topic = self.write(member, "b" + board)
-        os.rename(server.path("database"), server.path("moved"))
+        system.move_database(server.path("database"), server.path("moved"))
         for command in (("BOARDS",), ("ENTRIES", "b" + board), ("ENTRIES", "t" + topic), ("WRITE", "b" + board, "x"),
                         ("WRITE", "t" + topic, "x"), ("EDIT", topic, "x"), ("DELETEENTRY", topic), ("SEEN", "b" + board, 1),
                         ("MARKERS",), ("CREATEBOARD", "x"), ("EDITBOARD", board), ("DELETEBOARD", board)):
@@ -736,7 +737,7 @@ class HandingOutTest(BoardsTestCase, RightsTestCase):
         """While the server runs. Nothing gets lost, and whoever can elevate goes on."""
         server, admin, board = self.start_with_board()
         sessions = list(self.sessions(server))
-        os.rename(server.path("database"), server.path("moved"))
+        system.move_database(server.path("database"), server.path("moved"))
         for session, code in sessions:
             for command in (("CREATEUSER", *user_fields("new")), ("EDITUSER", *user_fields("target")), ("CREATEGROUP", *group_fields("new")),
                             ("EDITGROUP", *group_fields("weak")), ("DELETEGROUP", "weak")):

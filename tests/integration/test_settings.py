@@ -61,7 +61,7 @@ class SettingsTestCase(RightsTestCase):
 
     def write_config(self, server, contents):
         server.write(server.config_path + ".new", contents)
-        os.rename(server.config_path + ".new", server.config_path)
+        system.patiently(os.replace, server.config_path + ".new", server.config_path)
 
 
 class SettingsTest(SettingsTestCase):
@@ -210,7 +210,8 @@ class SettingsTest(SettingsTestCase):
         self.assertEqual(expected, self.config(server))
         self.assertEqual(lines, server.read(server.config_path + ".previous"))
         for path in (server.config_path, server.config_path + ".previous"):
-            self.assertEqual(0o640, os.stat(path).st_mode & 0o7777)
+            if not system.WINDOWS:      # there, it has the rights of the folder
+                self.assertEqual(0o640, os.stat(path).st_mode & 0o7777)
         self.assertEqual([], [name for name in os.listdir(server.root) if re.search(r"conf\.(?!previous)", name)])
 
     def test_file_with_other_line_ends(self):
@@ -226,7 +227,7 @@ class SettingsTest(SettingsTestCase):
         server = self.start(start=False)
         os.mkdir(server.path("etc"))
         os.rename(server.config_path, server.path("etc", "real.conf"))
-        os.symlink("etc/real.conf", server.config_path)
+        system.symlink("etc/real.conf", server.config_path)
         server.start()
         self.assertEqual(0, self.change(self.session(server), "news-limit=3")[0])
         self.assertTrue(os.path.islink(server.config_path))
@@ -432,7 +433,7 @@ class FileTest(SettingsTestCase):
         system.chmod(server.config_path, 0o644)
         os.mkdir(server.path("etc"))
         os.rename(server.config_path, server.path("etc", "x.conf"))
-        os.symlink("etc/x.conf", server.config_path)
+        system.symlink("etc/x.conf", server.config_path)
         system.chmod(server.path("etc"), 0o500)
         self.addCleanup(system.chmod, server.path("etc"), 0o700)
         self.assert_refused(connection, 500, "idle-time=700", "banner=" + base64.b64encode(PNG).decode(), file="unwritable")
@@ -445,7 +446,7 @@ class FileTest(SettingsTestCase):
         """If the server can't read the accounts, nobody is told that something is wrong with the file."""
         server = self.start({"new accounts": "open", "new accounts group": "Members"}, groups=account_line(group_fields("Members")))
         connection = self.session(server, "manager")
-        os.rename(server.path("database"), server.path("away"))
+        system.move_database(server.path("database"), server.path("away"))
         self.assertEqual((500, {}), self.change(connection, "new-accounts=invite")[:2])
         self.assertEqual("open", self.values(connection)["new-accounts"])
 
@@ -501,7 +502,7 @@ class FileTest(SettingsTestCase):
         server = self.start()
         os.mkdir(server.path("etc"))
         os.rename(server.config_path, server.path("etc", "x.conf"))
-        os.symlink("etc/x.conf", server.config_path)
+        system.symlink("etc/x.conf", server.config_path)
         connection = self.session(server, "manager")
         with system.locked_folder(server.path("etc")):
             tag = connection.send_tagged("SETSETTINGS", "idle-time=700")

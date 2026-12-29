@@ -3,6 +3,7 @@
 import os
 
 import client
+import system
 from harness import account_line, user_fields
 from test_boards import GS, WITHOUT_ALL_BOARDS, BoardsTestCase, grants
 from test_replies import FIRST_VERSION
@@ -193,7 +194,7 @@ class ReactionsTest(ReactionsTestCase):
         server, admin = self.start_with_board()
         member = self.member(server)
         entry = self.say(member, "text")
-        os.rename(server.path("database"), server.path("moved"))
+        system.move_database(server.path("database"), server.path("moved"))
         self.react(member, entry, code=500)
         self.reactions(member, entry, code=500)
         self.assertNotIn("reactions", self.member(server).parameters)

@@ -12,6 +12,7 @@ import time
 import unittest
 
 import client
+import system
 from harness import REPOSITORY
 from test_history import WITHOUT_ENTRIES, HistoryTestCase
 
@@ -298,7 +299,7 @@ class StylesTest(StylesTestCase):
         """The formatting is delivered like the text, but nothing is stored."""
         server = self.start()
         sender, receivers = self.member(server), self.sessions(server)
-        os.rename(server.path("database"), server.path("moved"))
+        system.move_database(server.path("database"), server.path("moved"))
         result = sender.run("SAY", 1, TEXT, "style=" + STYLE)
         self.assertEqual((0, {}), (result.code, result.attributes))
         for receiver, formatted in receivers:

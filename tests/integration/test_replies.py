@@ -4,6 +4,7 @@ import os
 import random
 
 import client
+import system
 from test_history import MEMBER, HistoryTestCase
 
 FIRST_VERSION = client.EXTENSION.replace("change=2", "change=1")
@@ -104,7 +105,7 @@ class RepliesTest(RepliesTestCase):
         member, other = self.member(server), self.member(server)
         question = self.say(member, "question")
         other.sync()
-        os.rename(server.path("database"), server.path("moved"))
+        system.move_database(server.path("database"), server.path("moved"))
         self.result(member, 500, "SAY", 1, "text", "reply=%d" % question)
         self.result(member, 0, "SAY", 1, "text")
         self.assertEqual([{"time"}], [set(message.attributes) for message in other.sync() if message.code == 300])

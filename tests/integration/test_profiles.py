@@ -6,6 +6,7 @@ import os
 import time
 
 import client
+import system
 from harness import account_line, group_fields, user_fields, wait_until
 from test_boards import GS, RS, BoardsTestCase
 from test_history import DATE
@@ -204,7 +205,7 @@ class ProfilesTest(ProfilesTestCase):
     def test_without_the_store(self):
         server = self.start_server_with()
         member = self.member(server)
-        os.rename(server.path("database"), server.path("moved"))
+        system.move_database(server.path("database"), server.path("moved"))
         self.set(member, "text=text", code=500)
         self.profile(member, "member", code=500)
         self.connects(member, code=500)

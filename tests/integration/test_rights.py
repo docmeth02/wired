@@ -405,7 +405,7 @@ class HandingOutTest(RightsTestCase):
         server = self.start(users=account_line(user_fields("target")) + account_line(user_fields("other", "", "group")),
                             groups=account_line(group_fields("group")))
         server.stop()
-        os.rename(server.path("database"), server.path("moved"))
+        system.move_database(server.path("database"), server.path("moved"))
         os.mkdir(server.path("database"))
         server.start()
         before = server.identities(), server.identities("groups")

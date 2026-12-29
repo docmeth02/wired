@@ -6,6 +6,7 @@ import signal
 import time
 
 import client
+import system
 from harness import DROPBOX, FOLDER, user_fields, wait_until
 from test_boards import BoardsTestCase
 from test_profiles import seconds
@@ -278,7 +279,7 @@ class NewFilesTest(NewFilesTestCase):
                                (542, "NEWFILES", BEGINNING, "limit=1001"), (542, "NEWFILES", BEGINNING, "before=x")):
             self.assertEqual(code, guest.run(*command).code, command)
         self.assertEqual(501, self.extended(server, extension=client.TAGS_ONLY).run("NEWFILES", BEGINNING).code)
-        os.rename(server.path("database"), server.path("moved"))
+        system.move_database(server.path("database"), server.path("moved"))
         self.assertEqual(500, guest.run("NEWFILES", BEGINNING).code)
 
     def test_index_without_the_store(self):
@@ -286,7 +287,7 @@ class NewFilesTest(NewFilesTestCase):
         server = self.start_indexed()
         uploader = self.member(server, "uploader")
         uploader.upload("/new", b"x")
-        os.rename(server.path("database"), server.path("moved"))
+        system.move_database(server.path("database"), server.path("moved"))
         self.index(server)
         os.rename(server.path("moved"), server.path("database"))
         server.restart()

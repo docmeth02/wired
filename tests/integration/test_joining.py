@@ -272,7 +272,7 @@ class RegistrationTest(JoiningTestCase):
     def test_without_the_database(self):
         server = self.start("open")
         visitor, member, admin = self.visitor(server), self.member(server), self.member(server, "admin")
-        os.rename(server.path("database"), server.path("moved"))
+        system.move_database(server.path("database"), server.path("moved"))
         self.assertEqual(500, self.register(server, "zoe", connection=visitor).code)
         for command in (("CODES",), ("CREATECODE",), ("DELETECODE", 1)):
             self.assertEqual(500, admin.run(*command).code)
@@ -604,7 +604,7 @@ class CodesTest(JoiningTestCase):
             server.write("accounts/users", server.read("accounts/new").replace("invite=0", "invite=1"))
             tag = visitor.send_tagged("REGISTER", "zoe", SECRET, "code=" + code)
             time.sleep(1)
-            os.rename(server.path("accounts/new"), server.path("accounts/users"))
+            system.patiently(os.replace, server.path("accounts/new"), server.path("accounts/users"))
             watcher.wait_for(602)
         self.assertEqual(543, visitor.result(tag).code)
         self.assertNotIn("zoe", server.identities("accounts/users"))
@@ -872,7 +872,7 @@ class PagesTest(JoiningTestCase):
     def test_without_the_database(self):
         server = self.start()
         member, sysop = self.member(server), self.member(server, "sysop")
-        os.rename(server.path("database"), server.path("moved"))
+        system.move_database(server.path("database"), server.path("moved"))
         self.assertEqual({"stored": "0", "active": "1"}, member.run("PAGE", "text").attributes)
         self.assertNotIn("id", sysop.wait_for(305).attributes)
         self.assertEqual((500, 500), (sysop.run("PAGES").code, sysop.run("DELETEPAGE", 1).code))

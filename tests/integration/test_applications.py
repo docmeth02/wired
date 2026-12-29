@@ -6,6 +6,7 @@ import sys
 import time
 import unittest
 
+import system
 from harness import STOP_TIMEOUT, account_line, user_fields, wait_until
 from test_joining import DAY, OTHER, SECRET, JoiningTestCase
 from test_profiles import seconds
@@ -260,7 +261,7 @@ class ApplicationsTest(ApplicationsTestCase):
         self.assertEqual(0, self.apply(server, "zoe").code)
         waiting = self.visitor(server)
         waiting.send("USER", "zoe")
-        os.rename(server.path("database"), server.path("moved"))
+        system.move_database(server.path("database"), server.path("moved"))
         self.assertEqual(500, approver.run("APPLICATIONS").code)
         self.assertEqual(500, approver.run("DECIDE", "zoe", 1).code)
         self.assertEqual(500, self.apply(server, "ben", connection=visitor).code)

@@ -36,7 +36,7 @@ class IdentityTestCase(DaemonTestCase):
     def edit(self, server, name, change):
         """What an editor does that replaces the file."""
         server.write(name + ".new", change(server.read(name)))
-        os.rename(server.path(name + ".new"), server.path(name))
+        system.patiently(os.replace, server.path(name + ".new"), server.path(name))
 
     def reload_completely(self, server):
         """Waits until the reload is over: everybody gets a 602 then."""
@@ -440,7 +440,7 @@ class DatabaseTest(IdentityTestCase):
         """No empty one takes its place while the server runs, as it would know nobody."""
         server = self.start_server(member={})
         identities = server.identities()
-        os.rename(server.path("database"), server.path("moved"))
+        system.move_database(server.path("database"), server.path("moved"))
         self.reload_completely(server)
         server.wait_log("The file was moved or deleted")
         self.assert_works_without(server)

@@ -49,7 +49,7 @@ class NewsTestCase(BoardsTestCase):
         data = GS.join(change(self.in_file(server), *arguments))
         with open(server.path("news.new"), "wb") as file:
             file.write(data.encode("utf-8", "surrogateescape"))
-        os.rename(server.path("news.new"), server.path("news"))
+        system.patiently(os.replace, server.path("news.new"), server.path("news"))
 
     def topics(self, connection, *attributes):
         return self.listed(connection, "b" + NEWS, *attributes)
@@ -58,7 +58,7 @@ class NewsTestCase(BoardsTestCase):
         return [topic["text"] for topic in self.topics(connection)]
 
     def stop_store(self, server):
-        os.rename(server.path("database"), server.path("moved"))
+        system.move_database(server.path("database"), server.path("moved"))
 
     def start_store(self, server):
         os.rename(server.path("moved"), server.path("database"))

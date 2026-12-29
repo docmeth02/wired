@@ -4,6 +4,7 @@ import os
 import signal
 
 import client
+import system
 from client import EOT
 from harness import DaemonTestCase, account_line, user_fields, wait_until
 from test_legacy_tls import original_context
@@ -293,8 +294,8 @@ class StringsTest(ExtensionsTestCase):
             with open(os.fsencode(server.file()) + b"/b\xe4d", "w"):
                 pass
             named = True
-        except OSError:
-            named = False       # APFS
+        except (OSError, UnicodeDecodeError):
+            named = False       # APFS and Windows
         for connection in (self.plain(server), self.extended(server)):
             news, _ = connection.request_list("NEWS", item=320, end=321)
             self.assertEqual(["old\ufffd", "p\ufffdst"], [news[0].fields[0], news[0].fields[2]])
@@ -304,8 +305,9 @@ class StringsTest(ExtensionsTestCase):
 
     def test_separators_in_names_of_files(self):
         for method, separator in (("live", "\x1c"), ("index", "\x1d")):     # the index leaves out names with FS
+            name = "odd%s\x1e\x04name" % separator
             server = self.start_server({"search method": method, "index": "files.index", "index time": 0},
-                                       files={"files/odd%s\x1e\x04name" % separator: "x"})
+                                       files={"files/" + name: "x"})
             if method == "index":
                 server.wait_log("Indexed")
             connection = self.extended(server)
@@ -315,7 +317,8 @@ class StringsTest(ExtensionsTestCase):
                     names = [message.fields[0] for message in result.messages if message.code == code]
                     fields = {len(message.fields) for message in result.messages if message.code == code}
                     self.assertEqual({5}, fields)
-                    self.assertIn("/odd   name", names)
+                    # Windows has other characters in the place of these.
+                    self.assertIn("/" + (system.stored_name(name) if system.WINDOWS else "odd   name"), names)
 
     def test_forbidden_characters(self):
         server = self.start_server(target=dict(password="secret"))
