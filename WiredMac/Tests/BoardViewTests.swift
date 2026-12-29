@@ -85,7 +85,12 @@ final class BoardViewTests: ViewTestCase {
 		try await wait { board.topics.count == 5 && window.firstResponder is NSTableView }
 		XCTAssertEqual(board.topics[0].unreadCount, 80)
 		model.isWindowActive = true
-		window.makeFirstResponder(scrollViews(in: window.contentView).first { ($0.documentView as? NSTableView)?.numberOfRows == 5 }?.documentView)
+		// The table may get its rows later than the model.
+		try await wait {
+			let table = self.scrollViews(in: window.contentView).first { ($0.documentView as? NSTableView)?.numberOfRows == 5 }?.documentView
+
+			return table != nil && window.makeFirstResponder(table)
+		}
 		try press("\u{F701}", 125, in: window)
 		try await wait { (window.firstResponder as? NSTableView)?.selectedRow == 0 }
 		XCTAssertNil(board.selection)
@@ -129,9 +134,15 @@ final class BoardViewTests: ViewTestCase {
 		let content = try XCTUnwrap(scrollViews(in: window.contentView).first { $0.documentView?.frame.height ?? 0 > 2000 })
 
 		XCTAssertGreaterThan(first, id + 1)
-		content.contentView.scroll(to: .zero)
-		content.reflectScrolledClipView(content.contentView)
-		try await wait { topic.visibleEntries.contains(id) }
+		// On a slow Mac, the window may still be on its way to the user's own reply.
+		try await wait {
+			if !topic.visibleEntries.contains(id) {
+				content.contentView.scroll(to: .zero)
+				content.reflectScrolledClipView(content.contentView)
+			}
+
+			return topic.visibleEntries.contains(id)
+		}
 
 		let button = try XCTUnwrap(elements(window).first { $0.accessibilityName?.hasPrefix("Show Earlier Replies") == true })
 
