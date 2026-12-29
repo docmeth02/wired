@@ -200,6 +200,15 @@ class EventsTest(EventsTestCase):
         self.reload(server, ignore_expression="/^readme/")
         self.assertEqual([], self.events(admin, "search=/readme"))
 
+    def test_long_path(self):
+        """A comment can be set for a file that does not exist, with any name that fits into a command."""
+        server = self.start()
+        admin = self.full(server)
+        for name in ("x" * 4095, "x" * 4096, "ä" * 60000):
+            self.assertEqual(0, admin.run("COMMENT", "/" + name, "text").code)
+        self.assertEqual(["/" + "x" * 4095, "/" + "x" * 4095, "/" + "ä" * 2047],
+                         [attributes["path"] for _, attributes in self.events(admin)])
+
     def test_details_of_what_is_hidden(self):
         """Who can't see the place or the board does not learn what was there either, or whose it was."""
         server = self.start(files={"files/box/.wired/type": "3"}, users=account_line(user_fields("member", "secret", upload=1)))

@@ -43,6 +43,9 @@
 
 #define WD_EVENTS_TEXT_LIMIT		1000
 
+/* no file can have a longer path, but a comment can be set for one that does not exist */
+#define WD_EVENTS_PATH_LIMIT		4096
+
 
 void							wd_events_init(void);
 void							wd_events_schedule(void);
