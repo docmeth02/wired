@@ -106,6 +106,8 @@ NEWS
   clock of the computer is set meanwhile
 - Don't let limited transfers stand still when the clock of the computer is set
   back, and don't end those that are about to start when it is set forward
+- Don't stop everything that happens at regular times, such as looking for idle
+  users and registering with trackers, for as long as the clock was set back
 
 2.0
 - A user list that is requested right after somebody was announced in a chat no

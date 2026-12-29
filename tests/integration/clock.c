@@ -1,10 +1,9 @@
 /* Loaded into a daemon, this gives it a clock that a test can set: the file named by WIRED_TEST_CLOCK holds the seconds,
-   as a 64 bit integer, that are added to the time of the system. */
+   as a 64 bit integer, that are added to the time of the system. libwired only asks gettimeofday() for it. */
 
 #include <sys/mman.h>
 #include <sys/time.h>
 #include <fcntl.h>
-#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -55,16 +54,4 @@ static int clock_gettimeofday(struct timeval *tv, void *tz) {
 
 
 
-/* The deadline comes from the clock above */
-static int clock_timedwait(pthread_cond_t *condition, pthread_mutex_t *mutex, const struct timespec *deadline) {
-	struct timespec		time = *deadline;
-	
-	time.tv_sec -= clock_offset();
-	
-	return pthread_cond_timedwait(condition, mutex, &time);
-}
-
-
-
 CLOCK_REPLACE(clock_gettimeofday, gettimeofday);
-CLOCK_REPLACE(clock_timedwait, pthread_cond_timedwait);

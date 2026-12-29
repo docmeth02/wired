@@ -122,6 +122,10 @@ struct _wi_condition_lock {
 
 static void								_wi_condition_lock_dealloc(wi_runtime_instance_t *);
 
+#ifdef WI_PTHREADS
+static int								_wi_condition_lock_wait_until(wi_condition_lock_t *, wi_time_interval_t);
+#endif
+
 static wi_runtime_id_t					_wi_condition_lock_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t				_wi_condition_lock_runtime_class = {
 	"wi_condition_lock_t",
@@ -445,6 +449,9 @@ wi_condition_lock_t * wi_condition_lock_init(wi_condition_lock_t *lock) {
 wi_condition_lock_t * wi_condition_lock_init_with_condition(wi_condition_lock_t *lock, int condition) {
 #ifdef WI_PTHREADS
 	pthread_mutexattr_t		attr;
+#ifndef __APPLE__
+	pthread_condattr_t		cond_attr;
+#endif
 	int						err;
 	
 	if((err = pthread_mutexattr_init(&attr)) != 0)
@@ -456,8 +463,20 @@ wi_condition_lock_t * wi_condition_lock_init_with_condition(wi_condition_lock_t 
 	if((err = pthread_mutexattr_destroy(&attr)) != 0)
 		WI_ASSERT(0, "pthread_mutexattr_destroy: %s", strerror(err));
 
+	/* on macOS, conditions have no clock of their own, but can wait for a time instead of until a time */
+#ifdef __APPLE__
 	if((err = pthread_cond_init(&lock->cond, NULL)) != 0)
 		WI_ASSERT(0, "pthread_cond_init: %s", strerror(err));
+#else
+	if((err = pthread_condattr_init(&cond_attr)) != 0)
+		WI_ASSERT(0, "pthread_condattr_init: %s", strerror(err));
+	if((err = pthread_condattr_setclock(&cond_attr, CLOCK_MONOTONIC)) != 0)
+		WI_ASSERT(0, "pthread_condattr_setclock: %s", strerror(err));
+	if((err = pthread_cond_init(&lock->cond, &cond_attr)) != 0)
+		WI_ASSERT(0, "pthread_cond_init: %s", strerror(err));
+	if((err = pthread_condattr_destroy(&cond_attr)) != 0)
+		WI_ASSERT(0, "pthread_condattr_destroy: %s", strerror(err));
+#endif
 #endif
 	
 	lock->condition = condition;
@@ -497,9 +516,30 @@ void wi_condition_lock_lock(wi_condition_lock_t *lock) {
 
 
 
+#ifdef WI_PTHREADS
+
+/* the deadline is one of wi_monotonic_time_interval() */
+static int _wi_condition_lock_wait_until(wi_condition_lock_t *lock, wi_time_interval_t deadline) {
+	struct timespec		ts;
+	
+#ifdef __APPLE__
+	ts = wi_dtots(WI_MAX(deadline - wi_monotonic_time_interval(), 0.0));
+	
+	return pthread_cond_timedwait_relative_np(&lock->cond, &lock->mutex, &ts);
+#else
+	ts = wi_dtots(deadline);
+	
+	return pthread_cond_timedwait(&lock->cond, &lock->mutex, &ts);
+#endif
+}
+
+#endif
+
+
+
 wi_boolean_t wi_condition_lock_lock_when_condition(wi_condition_lock_t *lock, int condition, wi_time_interval_t time) {
 #ifdef WI_PTHREADS
-	struct timespec		ts;
+	wi_time_interval_t	deadline;
 	int					err;
 	
 	if((err = pthread_mutex_lock(&lock->mutex)) != 0)
@@ -507,10 +547,10 @@ wi_boolean_t wi_condition_lock_lock_when_condition(wi_condition_lock_t *lock, in
 	
 	if(lock->condition != condition) {
 		if(time > 0.0) {
-			ts = wi_dtots(wi_time_interval() + time);
+			deadline = wi_monotonic_time_interval() + time;
 			
 			do {
-				err = pthread_cond_timedwait(&lock->cond, &lock->mutex, &ts);
+				err = _wi_condition_lock_wait_until(lock, deadline);
 
 				if(err != 0 && err != ETIMEDOUT)
 					WI_ASSERT(0, "pthread_cond_timedwait: %s", strerror(err));
