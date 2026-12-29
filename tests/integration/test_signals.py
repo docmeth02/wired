@@ -305,6 +305,22 @@ class SignalTest(DaemonTestCase):
         self.login(server).download("/readme.txt")
 
 
+class UnfinishedResetTest(DaemonTestCase):
+    def test_start(self):
+        """Wired Classic Server moves files. As long as some are old and others new, no server uses them."""
+        server = self.start_server(start=False)
+        folder = server.path("Replaced Files", "2027-01-04 20.15.00")
+        os.makedirs(folder + ".unfinished")
+        result = server.run_to_completion()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("A reset of this server was interrupted", result.stdout + result.stderr)
+        self.assertFalse(os.path.exists(server.path("database")))
+        self.assertEqual(0, server.run_to_completion("-t").returncode)
+        os.rename(folder + ".unfinished", folder)
+        server.start()
+        self.assert_alive(server)
+
+
 class CommandLineTest(DaemonTestCase):
     def test_config_test(self):
         server = self.start_server(start=False)

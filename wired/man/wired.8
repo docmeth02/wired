@@ -286,6 +286,10 @@ The pictures that users have sent. Their files have numbers, and only the databa
 does not touch it, logs this, and nobody can send pictures.
 .It Pa pictures.old/
 Pictures that the database did not know when the server started, because a newer database was replaced by an older copy. The server gets them back from there when a database knows them. It never deletes a picture in this folder that the database does not know, and logs at each start that there is something, so delete it when you no longer need the other database. Its size does not count for "picture space".
+.It Pa Replaced Files/
+What Wired Classic Server has replaced, in folders with the date. While it does this, the name of the folder ends with ".unfinished", and
+.Nm wired
+does not start: some files may be new and others old. If the application was interrupted, it puts the files back when it is opened again.
 .It Pa wired.status
 A status file for the daemon. It is written to periodically, and is used by
 .Xr wiredctl 8

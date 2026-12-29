@@ -70,6 +70,7 @@ static void						wd_cleanup(void);
 static void						wd_usage(void);
 static void						wd_version(void);
 
+static void						wd_check_reset(void);
 static void						wd_write_pid(void);
 static void						wd_delete_pid(void);
 static void						wd_stop_status(void);
@@ -295,6 +296,8 @@ int main(int argc, const char **argv) {
 		exit(0);
 	}
 	
+	wd_check_reset();
+	
 	/* dump command line */
 	wi_log_info(WI_STR("Started as %@ %@"),
 		wi_process_path(wi_process()),
@@ -438,6 +441,25 @@ static void wd_version(void) {
 
 
 #pragma mark -
+
+/* Wired Classic Server replaces files with those of a new server, and puts them back if it was interrupted. Until then, some may
+   be new and others old. */
+static void wd_check_reset(void) {
+	wi_array_t		*contents;
+	wi_string_t		*name;
+	wi_uinteger_t	i;
+	
+	contents = wi_fs_directory_contents_at_path(WI_STR("Replaced Files"));
+	
+	for(i = 0; contents && i < wi_array_count(contents); i++) {
+		name = WI_ARRAY(contents, i);
+		
+		if(wi_string_has_suffix(name, WI_STR(".unfinished")))
+			wi_log_fatal(WI_STR("A reset of this server was interrupted: Open Wired Classic Server, which puts the files back"));
+	}
+}
+
+
 
 static void wd_write_pid(void) {
 	wi_string_t		*string;
