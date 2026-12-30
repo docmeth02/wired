@@ -550,7 +550,7 @@ final class ChatArchive {
 	}
 
 	private func author(of entry: StoredEntry) -> Person {
-		if entry.isMember == true, let person = chat.people.first(where: { $0.isMember == true && ($0.nick, $0.login) == (entry.nick, entry.login) }) {
+		if entry.isMember == true, let person = chat.people.last(where: { $0.isMember == true && ($0.nick, $0.login) == (entry.nick, entry.login) }) {
 			return person
 		}
 

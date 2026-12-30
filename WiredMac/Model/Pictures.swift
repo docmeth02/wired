@@ -138,7 +138,7 @@ final class Pictures {
 
 	private unowned let session: Session
 	private let cache: PictureCache?
-	private var section: PictureCache.Section?
+	private var section: CacheSection?
 	private var store: String?
 	private var pictures: [EntryID: RemotePicture] = [:]
 	/// Those of messages that are older than the data of the server. Their numbers mean something else now.
@@ -163,7 +163,8 @@ final class Pictures {
 			forgetAll()
 		}
 
-		let section = PictureCache.Section(server: session.address, login: session.credentials.login, store: agreement.parameters.store)
+		// Another account can see other pictures.
+		let section = CacheSection(server: session.address, login: session.credentials.login, store: agreement.parameters.store)
 
 		store = agreement.parameters.store
 		self.section = section
