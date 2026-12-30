@@ -964,6 +964,9 @@ private final class TranscriptTextView: NSTextView {
 		// Nothing else says that the pointer is not here any more.
 		if window == nil {
 			pointerMoved(to: nil)
+		} else {
+			// The system can leave that out in a window that is not on the screen.
+			updateTrackingAreas()
 		}
 
 		updatePictures()
