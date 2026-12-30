@@ -76,7 +76,7 @@ struct BackupReader: Sendable {
 
 		// The sizes are added up later.
 		guard Set(roles).count == roles.count, ServerBackup.necessaryRoles.allSatisfy(roles.contains),
-			entries.allSatisfy({ ($0.contents?.size ?? 0) < 1 << 50 }) else { return nil }
+			entries.reduce(0, { $0 + Double($1.contents?.size ?? 0) }) < 0x1p60 else { return nil }
 
 		return entries
 	}

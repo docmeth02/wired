@@ -326,6 +326,43 @@ final class RestoreTests: ServerAppTestCase {
 		XCTAssertEqual(prompter.replaced, [])
 	}
 
+	/// The application can read neither the accounts nor the database, and still backs them up and replaces them.
+	func testDamagedServer() async throws {
+		let model = try await makeServer()
+
+		try backUp()
+		try write("damaged", to: "users")
+		try write("damaged", to: "groups")
+		model.accounts.reload()
+		prompter.backupPlace = BackupPlace(url: folder.appending(path: "Damaged.wiredbackup"), includesFiles: false)
+		await model.backUp()
+		try await wait { model.progress == nil }
+		XCTAssertEqual(prompter.backups.count, 1)
+
+		try write("damaged", to: "database")
+		prompter.backupToOpen = url
+		prompter.agreesToRestores = true
+		await model.restore()
+		try await wait { model.progress == nil && self.prompter.restored.count == 1 }
+		XCTAssertEqual(model.accounts.rows.map(\.name).sorted(), ["Members", "Moderators", "admin", "guest"])
+		XCTAssertEqual(try query("PRAGMA integrity_check", at: path("database")), "ok")
+		XCTAssertEqual(try String(contentsOf: XCTUnwrap(prompter.restored.first?.first).appending(path: "database"), encoding: .utf8), "damaged")
+	}
+
+	/// Saving asks for a restart, which the panel waits for.
+	func testRestartBeforeBackup() async throws {
+		let model = try await makeServer()
+
+		try await start(model)
+		model.config.port = String(try freePort())
+		prompter.agreements = [.restartAfterChange]
+		prompter.backupPlace = BackupPlace(url: url, includesFiles: false)
+		await model.backUp()
+		try await wait { model.progress == nil }
+		XCTAssertTrue(prompter.questions.contains(.restartAfterChange))
+		XCTAssertEqual(prompter.backups.count, 1)
+	}
+
 	/// The administrator had no password yet. The server only starts with one.
 	func testAdministratorWithoutPassword() async throws {
 		let model = try await openModel()
@@ -458,7 +495,7 @@ final class RestoreTests: ServerAppTestCase {
 		}
 
 		for (role, key, value) in [("users", "role", "programs"), ("users", "size", nil), ("users", "sha256", nil), ("users", "size", -1), ("files", "size", 1),
-			("users", "size", UInt64.max / 2)] as [(String, String, Any?)] {
+			("users", "size", UInt64.max / 2), ("files", "sha256", "x")] as [(String, String, Any?)] {
 			try attempt { try change(role, key, value) }
 		}
 

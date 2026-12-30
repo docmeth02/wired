@@ -6,11 +6,15 @@ extension ServerModel {
 	func backUp() async {
 		guard isLoaded, progress == nil, save() else { return }
 
+		// Saving may have restarted the server.
+		await finishProgress()
+
 		var name = ""
 
 		guard attempt({ name = try ServerFiles().config.string(forKey: "name") }),
-			let place = await prompter.placeForBackup(named: ServerBackup.name(ofServer: name), sizeOfFiles: ServerBackup.sizeOfFiles),
-			progress == nil else { return }
+			let place = await prompter.placeForBackup(named: ServerBackup.name(ofServer: name), sizeOfFiles: ServerBackup.sizeOfFiles) else { return }
+
+		await finishProgress()
 
 		let progress = Progress(), backup = ServerBackup(url: place.url, includesFiles: place.includesFiles, progress: progress)
 
@@ -21,9 +25,22 @@ extension ServerModel {
 		}
 	}
 
+	/// Also what was started from the menu while a panel was open.
+	private func finishProgress() async {
+		while progress != nil {
+			try? await Task.sleep(for: .milliseconds(50))
+		}
+	}
+
 	/// Checks the backup before the question, and stops a running server only for a moment.
 	func restore() async {
-		guard isLoaded, progress == nil, save(), let url = await prompter.backupToRestore(), progress == nil else { return }
+		guard isLoaded, progress == nil, save() else { return }
+
+		await finishProgress()
+
+		guard let url = await prompter.backupToRestore() else { return }
+
+		await finishProgress()
 
 		let progress = Progress()
 

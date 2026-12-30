@@ -254,7 +254,13 @@ final class BackupTests: ServerAppTestCase {
 		try FileManager.default.createDirectory(at: volume, withIntermediateDirectories: true)
 		XCTAssertThrowsError(try backUp()) { XCTAssertEqual($0.localizedDescription, "The folder “\(volume.path)” is empty") }
 
+		// The same for the shared files, but only if they are wanted.
 		config.setString("news", forKey: "news")
+		config.setString(volume.path, forKey: "files")
+		try config.save()
+		XCTAssertThrowsError(try backUp(includesFiles: true)) { XCTAssertEqual($0.localizedDescription, "The folder “\(volume.path)” is empty") }
+		XCTAssertNoThrow(try backUp())
+		config.setString("files", forKey: "files")
 		try config.save()
 		XCTAssertEqual(chmod(path("groups"), 0), 0)
 		XCTAssertThrowsError(try backUp()) { XCTAssertEqual($0.localizedDescription, "Could not read “\(try! Files.realPath(self.path("groups")))”") }

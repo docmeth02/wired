@@ -22,7 +22,7 @@ struct ServerBackup: Sendable {
 	static func name(ofServer name: String) -> String {
 		let name = name.map { "/:".contains($0) || $0.isNewline ? "-" : String($0) }.joined().trimmingCharacters(in: CharacterSet(charactersIn: ". "))
 
-		return String("\(name.prefix(100)) \(FileExchange.dateName())".drop { $0 == " " }) + "." + Backup.pathExtension
+		return String("\(name.prefix(50)) \(FileExchange.dateName())".drop { $0 == " " }) + "." + Backup.pathExtension
 	}
 
 	/// In bytes. It ends early if the task is cancelled.
@@ -126,10 +126,7 @@ struct ServerBackup: Sendable {
 			guard let path = server.path(of: role) else { return nil }
 
 			guard FileManager.default.fileExists(atPath: path) else {
-				if let folder = WCInstaller.missingFolder(ofPath: path, outside: WCDataPath()) {
-					throw WCErrorWithDescription(Files.exists(folder) ? String(localized: "The folder “\(folder)” is empty") : String(localized: "The folder “\(folder)” is missing"),
-						String(localized: "The backup would be incomplete. If the folder is on a volume that is not connected, connect it and try again. Otherwise correct the path in etc/wired.conf in the data folder first."))
-				}
+				try Self.checkFolder(of: path)
 
 				if Self.necessaryRoles.contains(role) { throw FileError.unreadable(path, ENOENT) }
 
@@ -142,7 +139,17 @@ struct ServerBackup: Sendable {
 		}
 	}
 
+	/// What is on a volume that is not connected must not be taken for something that the server doesn't have.
+	private static func checkFolder(of path: String) throws {
+		if let folder = WCInstaller.missingFolder(ofPath: path, outside: WCDataPath()) {
+			throw WCErrorWithDescription(Files.exists(folder) ? String(localized: "The folder “\(folder)” is empty") : String(localized: "The folder “\(folder)” is missing"),
+				String(localized: "The backup would be incomplete. If the folder is on a volume that is not connected, connect it and try again. Otherwise correct the path in etc/wired.conf in the data folder first."))
+		}
+	}
+
 	private func sharedFiles(in path: String) throws -> (path: String, files: SharedFiles) {
+		try Self.checkFolder(of: path + "/" + Backup.Role.files.name)
+
 		let path = try Files.realPath(path)
 
 		return (path, try SharedFiles(in: path) { progress.isCancelled })
