@@ -136,7 +136,7 @@ struct FileExchange {
 					}
 				}
 
-				if wasRunning, !WCServer.shared().isRunning() {
+				if wasRunning {
 					start(&outcome)
 				}
 

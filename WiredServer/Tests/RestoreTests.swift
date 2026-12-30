@@ -237,6 +237,33 @@ final class RestoreTests: ServerAppTestCase {
 		XCTAssertNotEqual(after["users"], before["users"])
 	}
 
+	/// The application was killed while the copies were made. The server has not noticed anything.
+	func testInterruptionOfCopying() async throws {
+		let model = try await makeServer()
+
+		try backUp()
+		try await start(model)
+
+		let pid = read("wired.pid")
+		let unfinishedFolder = try FileExchange.createFolder(.prepared)
+
+		_ = try ServerRestore(url, progress: Progress()).prepare(in: unfinishedFolder, FileCopier(progress: Progress()))
+
+		let list = unfinishedFolder.appending(path: "Moved Files.plist")
+
+		try String(contentsOf: list, encoding: .utf8).replacing(/<key>wasRunning<\/key>\s*<false\/>/, with: "<key>wasRunning</key><true/>")
+			.write(to: list, atomically: true, encoding: .utf8)
+
+		let newModel = makeModel()
+
+		newModel.open()
+		try await wait { newModel.isLoaded }
+		XCTAssertEqual(prompter.errors, [])
+		XCTAssertEqual(prompter.recoveries, [[]])
+		XCTAssertEqual(read("wired.pid"), pid)
+		XCTAssertEqual(try leftovers(), [])
+	}
+
 	/// While the copies are made, the server is not disturbed.
 	func testCancelling() async throws {
 		let model = try await makeServer()
