@@ -11660,31 +11660,292 @@
         }
       }
     },
-    "Shared files that are not in it, because they are links or can’t be read: %@" : {
+    "Line %@ of “%@” has a control character" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Freigegebene Dateien, die fehlen, weil sie Verweise sind oder nicht gelesen werden können: %@"
+            "value" : "Zeile %@ von „%@“ enthält ein Steuerzeichen"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fichiers partagés absents, car ce sont des liens ou ils sont illisibles : %@"
+            "value" : "La ligne %@ de « %@ » contient un caractère de contrôle"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "File condivisi non inclusi perché sono collegamenti o non sono leggibili: %@"
+            "value" : "La riga %@ di “%@” contiene un carattere di controllo"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "リンクであるか読み込めないために含まれていない共有ファイル: %@"
+            "value" : "“%2$@”の%1$@行目に制御文字があります"
+          }
+        }
+      }
+    },
+    "A backup with it could not be restored. Remove the character with a text editor and try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Backup damit ließe sich nicht wiederherstellen. Entfernen Sie das Zeichen mit einem Texteditor und versuchen Sie es erneut."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une telle sauvegarde ne pourrait pas être restaurée. Supprimez ce caractère avec un éditeur de texte et réessayez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un backup di questo tipo non potrebbe essere ripristinato. Rimuovi il carattere con un editor di testo e riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このままではバックアップを復元できません。テキストエディタでこの文字を削除してからもう一度試してください。"
+          }
+        }
+      }
+    },
+    "“%@” can’t be backed up" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ kann nicht gesichert werden"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » ne peut pas être sauvegardé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible eseguire il backup di “%@”"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”をバックアップできません"
+          }
+        }
+      }
+    },
+    "It says what type the folder has, and without it, everybody could see what is in a drop box after a restore. If it is a link, put what it leads to in its place. Then try again, or make the backup without the shared files." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Darin steht, welchen Typ der Ordner hat. Ohne diese Angabe könnten nach dem Wiederherstellen alle sehen, was in einem Briefkasten liegt. Wenn es ein Verweis ist, ersetzen Sie ihn durch das, worauf er verweist. Versuchen Sie es dann erneut oder erstellen Sie das Backup ohne die freigegebenen Dateien."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le type du dossier y est indiqué. Sans lui, tout le monde pourrait voir le contenu d’une boîte de dépôt après une restauration. S’il s’agit d’un lien, remplacez-le par ce vers quoi il mène. Réessayez ensuite, ou créez la sauvegarde sans les fichiers partagés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indica il tipo della cartella. Senza, dopo un ripristino tutti potrebbero vedere il contenuto di una drop box. Se è un collegamento, sostituiscilo con ciò a cui porta. Poi riprova, oppure crea il backup senza i file condivisi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォルダの種類を示すものです。これがないと、復元後にドロップボックスの中身が誰にでも見えてしまいます。リンクの場合は、リンク先のものに置き換えてください。その後もう一度試すか、共有ファイルなしでバックアップを作成してください。"
+          }
+        }
+      }
+    },
+    "If it is the place of a volume that is not connected, connect it and try again. If it has no files yet, put one into it, or make the backup without the shared files." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn dort ein Volume liegt, das nicht verbunden ist, verbinden Sie es und versuchen Sie es erneut. Wenn der Ordner noch keine Dateien hat, legen Sie eine hinein oder erstellen Sie das Backup ohne die freigegebenen Dateien."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "S’il s’agit de l’emplacement d’un volume qui n’est pas connecté, connectez-le et réessayez. Si le dossier ne contient pas encore de fichiers, placez-en un dedans ou créez la sauvegarde sans les fichiers partagés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se è la posizione di un volume non collegato, collegalo e riprova. Se la cartella non contiene ancora file, mettine uno oppure crea il backup senza i file condivisi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続されていないボリュームの場所である場合は、接続してからもう一度試してください。まだファイルがない場合は、ファイルを1つ入れるか、共有ファイルなしでバックアップを作成してください。"
+          }
+        }
+      }
+    },
+    "The pictures in “%@” belong to another server" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Bilder in „%@“ gehören zu einem anderen Server"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les images dans « %@ » appartiennent à un autre serveur"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le immagini in “%@” appartengono a un altro server"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”の画像は別のサーバのものです"
+          }
+        }
+      }
+    },
+    "The backup would have none of the pictures of this one. Correct “picture folder” in etc/wired.conf in the data folder first." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dem Backup würden alle Bilder dieses Servers fehlen. Korrigieren Sie zuerst „picture folder“ in etc/wired.conf im Datenordner."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il manquerait à la sauvegarde toutes les images de ce serveur. Corrigez d’abord « picture folder » dans etc/wired.conf dans le dossier de données."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nel backup mancherebbero tutte le immagini di questo server. Correggi prima “picture folder” in etc/wired.conf nella cartella dei dati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバの画像がバックアップに含まれなくなります。先にデータフォルダの etc/wired.conf の“picture folder”を修正してください。"
+          }
+        }
+      }
+    },
+    "The backup could not be completed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Backup konnte nicht abgeschlossen werden"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sauvegarde n’a pas pu être terminée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile completare il backup"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バックアップを完了できませんでした"
+          }
+        }
+      }
+    },
+    "Its list can’t be read again. The name of the server or of a shared file may have unusual characters." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seine Liste lässt sich nicht wieder lesen. Der Name des Servers oder einer freigegebenen Datei hat vielleicht ungewöhnliche Zeichen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sa liste ne peut pas être relue. Le nom du serveur ou d’un fichier partagé contient peut-être des caractères inhabituels."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il suo elenco non può essere riletto. Il nome del server o di un file condiviso potrebbe contenere caratteri insoliti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一覧を読み直せません。サーバまたは共有ファイルの名前に特殊な文字が含まれている可能性があります。"
+          }
+        }
+      }
+    },
+    "Shared files that are not in it, because they are links or aliases or can’t be read: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freigegebene Dateien, die fehlen, weil sie Verweise oder Aliasse sind oder nicht gelesen werden können: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fichiers partagés absents, car ce sont des liens ou des alias, ou ils sont illisibles : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File condivisi non inclusi perché sono collegamenti o alias o non sono leggibili: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リンクまたはエイリアスであるか読み込めないために含まれていない共有ファイル: %@"
           }
         }
       }

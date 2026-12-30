@@ -5,7 +5,7 @@ import WiredServerModel
 struct SharedFiles {
 	/// Everything in it by its path in there, a folder before what is in it.
 	private(set) var entries: [(path: String, size: UInt64?)] = []
-	/// Links, which could lead to anything, and what this user can't read, so the server can't share it either.
+	/// Links and aliases, which could lead to anything, and what this user can't read, so the server can't share it either.
 	private(set) var leftOut = 0
 
 	/// In bytes.
@@ -26,7 +26,7 @@ struct SharedFiles {
 			} catch {
 				if parent.isEmpty { throw error }
 
-				leftOut += 1
+				try leaveOut(folder + "/" + parent)
 
 				continue
 			}
@@ -45,12 +45,30 @@ struct SharedFiles {
 				guard lstat(folder + "/" + path, &information) == 0 else { continue }
 
 				switch information.st_mode & S_IFMT {
-				case S_IFREG where access(folder + "/" + path, R_OK) == 0: entries.append((path, UInt64(information.st_size)))
+				case S_IFREG where access(folder + "/" + path, R_OK) == 0 && !Files.isAlias(folder + "/" + path): entries.append((path, UInt64(information.st_size)))
 				case S_IFDIR where !Files.isSame(folder + "/" + path, dataPath): folders.append(path)
 				case S_IFDIR: break
-				default: leftOut += 1
+				default: try leaveOut(folder + "/" + path)
 				}
 			}
 		}
+	}
+
+	private mutating func leaveOut(_ path: String) throws {
+		if Self.protects(path), Files.exists(path) { throw Self.missingProtection(path) }
+
+		leftOut += 1
+	}
+
+	/// Whether it says what type a folder has, such as that of a drop box, or is what this is in.
+	static func protects(_ path: String) -> Bool {
+		let path = path.lowercased()
+
+		return path.hasSuffix("/.wired") || path.hasSuffix("/.wired/type")
+	}
+
+	static func missingProtection(_ path: String) -> any Error {
+		WCErrorWithDescription(String(localized: "“\(path)” can’t be backed up"),
+			String(localized: "It says what type the folder has, and without it, everybody could see what is in a drop box after a restore. If it is a link, put what it leads to in its place. Then try again, or make the backup without the shared files."))
 	}
 }
