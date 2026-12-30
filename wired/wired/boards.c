@@ -346,7 +346,8 @@ void wd_boards_update(void) {
 #pragma mark -
 
 /* After boards, accounts or groups have changed, or at the start. Nobody gets to know that a board is not public any more
-   before its files are gone. If the accounts can't be read, everything stays as it is. */
+   before its files are gone, unless they can't be deleted, which is tried again later. If the accounts can't be read,
+   everything stays as it is. */
 void wd_boards_update_public(void) {
 	wi_enumerator_t		*enumerator;
 	wi_mutable_array_t	*changed_boards, *restricted_boards;
@@ -1232,8 +1233,11 @@ static uint32_t wd_boards_change(uint64_t *number, wd_boards_changes_t *changes)
 		wd_server_unlock_publishing();
 		
 		if(code == WD_BOARDS_HAS_PUBLIC_FILES) {
-			wd_pictures_remove_files_of_board(*number);
 			had_files = true;
+			
+			/* nobody shall take the board for closed as long as everybody can see its pictures */
+			if(!wd_pictures_can_remove_files_of_board(*number) || !wd_pictures_remove_files_of_board(*number))
+				code = 500;
 		}
 	}
 	

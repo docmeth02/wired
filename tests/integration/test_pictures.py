@@ -624,6 +624,93 @@ class BoardPicturesTest(PicturesTestCase):
         self.assertEqual("1", self.boards(guest)[board]["public"])
         self.assertEqual(1, len(self.attachments(server)))
 
+    def start_with_a_public_picture(self):
+        """The board, the picture, and a function that locks and unlocks the folder with its file."""
+        if os.getuid() == 0:
+            self.skipTest("root can write everywhere")
+        server = self.start_pictures()
+        admin, member = self.pictures(server, "admin"), self.pictures(server)
+        board = self.create(admin)
+        number = self.attach(server, member)
+        self.write(member, "b" + board, "text", "pictures=" + number)
+        path, = self.attachments(server)
+        folder = os.path.dirname(server.file(path))
+
+        def set_writable(writable):
+            if os.path.isdir(folder):
+                os.chmod(folder, 0o700 if writable else 0o500)
+
+        self.addCleanup(set_writable, True)
+        set_writable(False)
+        member.sync()
+        return server, admin, member, board, number, path, set_writable
+
+    def paths(self, connection, board):
+        return [picture["path"] for entry in self.listed(connection, "b" + board) for picture in self.parse(entry["pictures"])]
+
+    def test_closing_with_a_file_that_can_not_be_deleted(self):
+        """The board stays open, and nothing has changed. Later it works."""
+        server, admin, member, board, number, path, set_writable = self.start_with_a_public_picture()
+        guest = self.pictures(server, "guest")
+        for change in ("closed=1", grants(("user", "guest", 0, None, None))):
+            self.assertEqual(500, admin.run("EDITBOARD", board, "name=Other", change).code)
+            for connection in (admin, guest):
+                attributes = self.boards(connection)[board]
+                self.assertEqual(("Board", "1"), (attributes["name"], attributes["public"]))
+                self.assertNotEqual("1", attributes.get("closed"))
+            self.assertEqual(["/" + path], self.paths(guest, board))
+        self.assertEqual([path], self.attachments(server))
+        self.assertEqual(2, server.log().count("Could not delete"))
+        self.assertEqual(0, admin.run("EDITBOARD", board, "name=Other").code)
+        set_writable(True)
+        self.assertEqual(0, admin.run("EDITBOARD", board, "closed=1", grants(("user", "member", 1, 1, 1))).code)
+        self.assertEqual([], self.attachments(server))
+        self.assertEqual([""], self.paths(member, board))
+        self.assertEqual(PNG, self.fetch(server, member, number))
+
+    @unittest.skipUnless(hasattr(os, "chflags"), "files can't be locked here")
+    def test_closing_with_a_locked_file(self):
+        """None of the others is deleted either. A file that is only protected is no obstacle."""
+        server, admin, member, board, _, path, set_writable = self.start_with_a_public_picture()
+        set_writable(True)
+        self.write(member, "b" + board, "text", "pictures=" + self.attach(server, member))
+        first, second = self.attachments(server)
+        os.chmod(server.file(first), 0o400)
+        os.chflags(server.file(second), stat.UF_IMMUTABLE)
+        self.addCleanup(lambda: os.path.exists(server.file(second)) and os.chflags(server.file(second), 0))
+        self.assertEqual(500, admin.run("EDITBOARD", board, "closed=1").code)
+        self.assertEqual([first, second], self.attachments(server))
+        self.assertEqual(["/" + first, "/" + second], sorted(self.paths(member, board)))
+        os.chflags(server.file(second), 0)
+        self.assertEqual(0, admin.run("EDITBOARD", board, "closed=1").code)
+        self.assertEqual([], self.attachments(server))
+
+    def test_account_that_closes_a_board_with_a_file_that_can_not_be_deleted(self):
+        """The server doesn't forget the file, says where it is as long as it is there, and tries it again."""
+        server, admin, member, board, _, path, set_writable = self.start_with_a_public_picture()
+        self.assertEqual(0, admin.run("CREATEUSER", *user_fields("excluded", "secret"), "rights=read-boards=0").code)
+        self.assertNotIn("public", member.wait_for(361).attributes)
+        for _ in range(3):
+            self.reload(server)
+            time.sleep(0.2)
+        self.assertEqual(["/" + path], self.paths(member, board))
+        self.assertEqual([path], self.attachments(server))
+        self.assertIn(server.log().count("Could not delete"), (1, 2))
+        set_writable(True)
+        self.reload(server)
+        self.wait_attachments(server, 0)
+        wait_until(lambda: self.paths(member, board) == [""])
+
+    def test_deleted_board_with_a_file_that_can_not_be_deleted(self):
+        server, admin, member, board, number, path, set_writable = self.start_with_a_public_picture()
+        self.assertEqual(0, admin.run("DELETEBOARD", board).code)
+        self.assertEqual([path], self.attachments(server))
+        self.fetch(server, member, number, code=540)
+        set_writable(True)
+        self.reload(server)
+        self.wait_attachments(server, 0)
+        self.wait_stored(server)
+
     def test_search_after_closing(self):
         """The index still has the files that the server has deleted."""
         server = self.start_pictures(config={"index": "files.index", "search method": "index"})

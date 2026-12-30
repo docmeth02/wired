@@ -2571,6 +2571,14 @@ Table of Contents
    before it says so with a 361. In the opposite case it can create
    them; the reference server does not.
 
+   The server may be unable to remove a file, for example because the
+   folder can only be read. Then an "EDITBOARD" that would close the
+   board to somebody fails with a 500, and the board stays as it is. If
+   a change of accounts or groups is the reason, or the board is
+   deleted, the change is made nevertheless. The server tries to remove
+   the files again later, and until then they stay visible to those who
+   can see the folder, and "path" tells where they are.
+
    A picture is deleted together with its entry. This is also true when
    the time of the history has passed. If the history is switched off or
    the message was not stored, a picture in the public chat is treated
@@ -3798,7 +3806,8 @@ Table of Contents
    On success, causes a 361 for all users who can read the board,
    whatever was changed, and a 362 for those who no longer can.
 
-   On failure, may return the errors 513 or 540.
+   On failure, may return the errors 513 or 540, or a 500 if the files
+   of its pictures can not be removed from the files area (section 9.4).
 
 12.3.15 ENTRIES
 
