@@ -100,8 +100,10 @@ final class TestServer {
 	/// Lets a scripted server answer all commands, those of the login like any server.
 	///
 	/// With an agreement such as "x1 draft=1", it ends commands with tags like a server for Wired 1.2, with an error among the
-	/// replies as the result, or a 211 without its tag. "#" in a reply stands for the tag.
+	/// replies as the result, or a 211 without its tag. "#" in a reply stands for the tag. `people` are the users in the chat
+	/// instead of the one who has logged in.
 	func answer(agreement: String? = nil, parameters: @autoclosure @escaping () -> String = "protocol=1.2 command=262144 text=65536",
+		people: @autoclosure @escaping () -> [String]? = nil,
 		with replies: @escaping (String) -> [String] = { _ in [] }) -> Task<Void, any Error> {
 		Task {
 			while let line = await nextCommand() {
@@ -116,7 +118,7 @@ final class TestServer {
 				case "PASS": ["201 9"]
 				case "PING": ["202 Pong"]
 				case "PRIVILEGES": ["602 \(flags)|0|0|0|0|1"]
-				case "WHO": ["310 1|9|0|1|0|Alex|alex|127.0.0.1|||\(agreement == nil ? "" : "|member=1|extended=1")", "311 1"]
+				case "WHO": (people() ?? ["9|0|1|0|Alex|alex|127.0.0.1|||\(agreement == nil ? "" : "|member=1|extended=1")"]).map { "310 1|\($0)" } + ["311 1"]
 				default: replies(command)
 				}
 
@@ -238,7 +240,7 @@ class ServerTestCase: XCTestCase {
 
 	/// Logs in a user with preferences of their own, which stay the same for a nick. All accounts but that of guests have a password.
 	func logIn(_ nick: String, to server: TestServer, at host: String? = nil, login: String = Credentials.guest, password: String? = nil,
-		image: Data? = nil, pictureCache: PictureCache? = nil) async throws -> Session {
+		image: Data? = nil, pictureCache: PictureCache? = nil, memberIconCache: MemberIconCache? = nil) async throws -> Session {
 		let defaults = try XCTUnwrap(UserDefaults(suiteName: "\(applicationID) \(nick)"))
 		let settings = Settings(defaults: defaults)
 
@@ -254,7 +256,7 @@ class ServerTestCase: XCTestCase {
 		let credentials = Credentials(login: login, password: password ?? (login == Credentials.guest ? "" : "secret"))
 		let login = try await Login(to: address, with: credentials, as: settings.profile, certificates: certificates)
 		let session = Session(login, address: address, credentials: credentials, settings: settings,
-			certificates: certificates, alerts: alerts, reservedPaths: ReservedPaths(), pictureCache: pictureCache, reconnectDelay: 0.1...0.2)
+			certificates: certificates, alerts: alerts, reservedPaths: ReservedPaths(), pictureCache: pictureCache, memberIconCache: memberIconCache, reconnectDelay: 0.1...0.2)
 
 		addTeardownBlock { @MainActor in
 			session.close()

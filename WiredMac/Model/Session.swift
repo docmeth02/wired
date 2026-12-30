@@ -160,6 +160,8 @@ final class Session: Identifiable {
 	/// Everybody on the server.
 	@ObservationIgnored private var people: [UserID: Person] = [:] {
 		didSet {
+			iconRevision += 1
+
 			if ownPerson !== people[userID] {
 				ownPerson = people[userID]
 
@@ -169,6 +171,10 @@ final class Session: Identifiable {
 			}
 		}
 	}
+
+	/// Counts what can change the picture of anybody, also of authors who are not online.
+	private(set) var iconRevision = 0
+	private let memberIcons: MemberIcons
 
 	/// The user of this client, as the server sees it. The server sends it after the rights.
 	private(set) var ownPerson: Person?
@@ -197,7 +203,7 @@ final class Session: Identifiable {
 	@ObservationIgnored private let reconnectDelay: ClosedRange<Double>
 
 	init(_ login: Login, acceptsCertificate: Bool = false, address: ServerAddress, credentials: Credentials, settings: Settings,
-		certificates: CertificateStore, alerts: AlertQueue, reservedPaths: ReservedPaths, pictureCache: PictureCache? = nil,
+		certificates: CertificateStore, alerts: AlertQueue, reservedPaths: ReservedPaths, pictureCache: PictureCache? = nil, memberIconCache: MemberIconCache? = nil,
 		reconnectDelay: ClosedRange<Double> = 10...30) {
 		self.address = address
 		self.credentials = credentials
@@ -206,6 +212,7 @@ final class Session: Identifiable {
 		self.alerts = alerts
 		self.reservedPaths = reservedPaths
 		self.pictureCache = pictureCache
+		memberIcons = MemberIcons(server: address, cache: memberIconCache)
 		self.reconnectDelay = reconnectDelay
 		link = login.link
 		userID = login.userID
@@ -216,6 +223,7 @@ final class Session: Identifiable {
 		sentProfile = login.profile
 		publicChat = Chat(Chat.publicID) { [settings] in settings.ignores($0) }
 		publicChat.archive = archive
+		memberIcons.didLoad = { [weak self] in self?.iconRevision += 1 }
 		messages.didShow = { [weak self] in self?.pages.markAsSeen($0.messages.compactMap(\.pageID)) }
 		begin(login, acceptsCertificate: acceptsCertificate)
 	}
@@ -303,6 +311,7 @@ final class Session: Identifiable {
 			publicChat.note(String(localized: "The certificate of \(address.hostAndPort) is trusted from now on, SHA-256 fingerprint: \(security.fingerprint)"))
 		}
 
+		memberIcons.connectionBegan(store: agreement?.parameters.store)
 		updateFormatting()
 		publicChat.setTopic(nil)
 		send(.privileges)
@@ -1106,13 +1115,65 @@ final class Session: Identifiable {
 		people[person.id] === person
 	}
 
-	/// The picture of the one user in the public chat with this login. Guests share theirs.
-	func icon(ofLogin login: String) -> Icon? {
+	/// The picture of the account with this login, also if nobody uses it now. Of several connections, the one with the nick
+	/// counts, or else the latest. Guests share their login.
+	func icon(ofLogin login: String, nick: String? = nil) -> Icon? {
+		// The people themselves are not observed.
+		_ = iconRevision
+
 		guard login != Credentials.guest else { return nil }
 
-		let people = publicChat.people.filter { $0.login == login }
+		let online = people.values.filter { $0.login == login && $0.isMember != false }
 
-		return people.count == 1 ? people[0].icon : nil
+		// Several users can have the same account if the server doesn't tell who is a member.
+		guard online.allSatisfy({ $0.isMember == true }) else { return online.count == 1 ? online[0].icon : nil }
+
+		let shown = online.filter { $0.icon != nil }
+
+		return (shown.filter { $0.nick == nick }.max { $0.id < $1.id } ?? shown.max { $0.id < $1.id })?.icon ?? memberIcons[login]
+	}
+
+	/// The picture of somebody who may not be online any more.
+	func icon(of person: Person) -> Icon? {
+		if person.isMember != true || isOnline(person) && person.icon != nil { return person.icon }
+
+		return icon(ofLogin: person.login, nick: person.nick)
+	}
+
+	/// The picture of an author, if it is certain whose it is.
+	func icon(ofAuthor nick: String, login: String, isMember: Bool?) -> Icon? {
+		isMember == true ? icon(ofLogin: login, nick: nick) : nil
+	}
+
+	/// Remembers the present pictures of these users for the time when they are not online.
+	private func rememberIcons(of persons: some Sequence<Person>) {
+		var icons = Dictionary(persons.lazy.filter { $0.isMember == true }.map { ($0.login, Icon?.none) }) { first, _ in first }
+		var latest: [String: UserID] = [:]
+
+		for person in people.values where person.isMember == true && person.icon != nil && icons.keys.contains(person.login) && person.id >= latest[person.login] ?? 0 {
+			latest[person.login] = person.id
+			icons.updateValue(person.icon, forKey: person.login)
+		}
+
+		memberIcons.update(icons)
+		iconRevision += 1
+	}
+
+	private func finishLoading(_ chat: Chat) {
+		let isNew = chat.isPublic && chat.isLoading
+
+		chat.finishLoading()
+
+		if isNew {
+			rememberIcons(of: chat.people)
+		}
+	}
+
+	private func receive(_ icon: Icon?, of id: UserID) {
+		guard let person = people[id] else { return }
+
+		person.change(icon)
+		rememberIcons(of: [person])
 	}
 
 	func isOwn(_ person: Person) -> Bool {
@@ -1537,12 +1598,12 @@ final class Session: Identifiable {
 			}
 
 		case .user(let chatID, let user), .userJoined(let chatID, let user): add(user, to: chatID)
-		case .usersCompleted(let chatID): chat(chatID)?.finishLoading()
+		case .usersCompleted(let chatID): chat(chatID).map(finishLoading)
 		case .userLeft(let chatID, let id): remove(id, from: chatID)
 		case .userKicked(let id, let other, let reason): removeFromServer(id, by: other, reason: reason, isBanned: false)
 		case .userBanned(let id, let other, let reason): removeFromServer(id, by: other, reason: reason, isBanned: true)
 		case .userChanged(let change): receive(change)
-		case .userIconChanged(let id, let icon): people[id]?.change(icon)
+		case .userIconChanged(let id, let icon): receive(icon, of: id)
 		case .userInfo(let info): receive(info)
 
 		case .privateChatCreated(let chatID): receiveChat(chatID)
@@ -1637,6 +1698,8 @@ final class Session: Identifiable {
 
 		// All numbers mean something else now.
 		if hasOtherData {
+			memberIcons.connectionBegan(store: newAgreement.parameters.store)
+			rememberIcons(of: publicChat.people)
 			boards.connectionBegan()
 			codes.connectionBegan(store: agreement?.parameters.store)
 			codes.rightsChanged()
@@ -1700,6 +1763,7 @@ final class Session: Identifiable {
 		}
 
 		if person.nick != oldNick {
+			iconRevision += 1
 			tell(.nickChanged, String(localized: "\(oldNick) is now known as \(person.nick)"), about: person.id, in: chats)
 		}
 
@@ -1713,6 +1777,10 @@ final class Session: Identifiable {
 		guard let chat = chat(chatID), let person = person(for: user) else { return }
 
 		if chat.add(person) {
+			if chat.isPublic {
+				rememberIcons(of: [person])
+			}
+
 			tell(.joined, String(localized: "\(person.nick) has joined"), about: person.id, in: [chat])
 		}
 	}
@@ -1862,7 +1930,7 @@ extension Session: RequestHandler {
 			}
 
 		case .publicUsers:
-			publicChat.finishLoading()
+			finishLoading(publicChat)
 
 		case .news:
 			if request.isAnswered {

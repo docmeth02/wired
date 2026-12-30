@@ -455,8 +455,7 @@ struct DeleteButtons: View {
 }
 
 extension Session {
-	/// The picture of an author, if it is certain whose it is.
 	func icon(of entry: StoredEntry) -> Icon? {
-		entry.isMember == true ? icon(ofLogin: entry.login) : nil
+		icon(ofAuthor: entry.nick, login: entry.login, isMember: entry.isMember)
 	}
 }
