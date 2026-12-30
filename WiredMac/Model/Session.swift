@@ -163,9 +163,8 @@ final class Session: Identifiable {
 			if ownPerson !== people[userID] {
 				ownPerson = people[userID]
 
-				// Nobody could read them before that was known.
-				if isMember {
-					eventLog.load()
+				if ownPerson != nil {
+					memberRightsChanged()
 				}
 			}
 		}
@@ -1483,9 +1482,12 @@ final class Session: Identifiable {
 			pages.rightsChanged()
 			applications.rightsChanged()
 			connects.rightsChanged()
-			configuration.rightsChanged()
 			monitor.rightsChanged()
-			eventLog.rightsChanged()
+
+			// After a reconnect, that is not known yet.
+			if ownPerson != nil {
+				memberRightsChanged()
+			}
 
 			archive.rightsChanged()
 
@@ -1651,6 +1653,12 @@ final class Session: Identifiable {
 		} else {
 			publicChat.note(error.fullDescription)
 		}
+	}
+
+	/// For what only members can do. Before the server tells whether the user is one, no right counts as lost.
+	private func memberRightsChanged() {
+		configuration.rightsChanged()
+		eventLog.rightsChanged()
 	}
 
 	/// Returns `nil` if there are too many.

@@ -122,6 +122,31 @@ final class ServerSettingsTests: ServerTestCase {
 		XCTAssertEqual(configuration.others[5].valueDescription, "wiredtracker://a.example.org/Music\nwiredtracker://b.example.org/")
 	}
 
+	/// After a reconnect, the rights come before the server tells that the user is a member. That is no lost right.
+	func testReconnecting() async throws {
+		let session = try await logIn(), configuration = session.configuration
+
+		configuration.load()
+		try await wait { !configuration.settings.isEmpty }
+		configuration.setText("Quay", for: .name)
+
+		try server.closeConnection()
+		try await wait { !session.isConnected }
+		session.reconnect()
+		try await wait { configuration.canLoad }
+		XCTAssertEqual(configuration.text(.name), "Quay")
+
+		configuration.load()
+		try await wait { !configuration.isLoading }
+		try await save(configuration)
+		XCTAssertEqual(script.asked.last, "SETSETTINGS name=Quay")
+
+		configuration.setText("Pier", for: .name)
+		try setRights("read-history")
+		try await wait { !configuration.canLoad }
+		XCTAssertFalse(configuration.hasChanges)
+	}
+
 	/// All that is changed is sent at once, and nothing else.
 	func testSaving() async throws {
 		let configuration = try await load()

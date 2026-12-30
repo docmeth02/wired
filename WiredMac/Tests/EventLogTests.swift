@@ -380,13 +380,17 @@ final class EventLogTests: ServerTestCase {
 		let (session, log) = try await logIn()
 
 		try await show(log)
-		XCTAssertEqual(log.events.count, 1)
+		log.filter.group = .files
+		try await wait { log.isLoaded && log.events.count == 1 }
+		log.selection = log.events[0].id
 
 		try server.closeConnection()
 		try await wait { !session.isConnected }
 		script.add("files", "folder-created|login=mira|path=/B")
 		session.reconnect()
 		try await wait { log.isLoaded && log.events.count == 2 }
+		XCTAssertEqual(log.filter.group, .files)
+		XCTAssertEqual(log.selection, log.events[1].id)
 		XCTAssertNil(alerts.current)
 	}
 
