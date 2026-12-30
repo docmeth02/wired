@@ -59,6 +59,7 @@
 static wi_boolean_t						wd_attachments_prepare_folder(wi_string_t *);
 static wi_boolean_t						wd_attachments_create_folder(wi_string_t *);
 static wi_boolean_t						wd_attachments_folder_is_own(wi_string_t *);
+static wi_boolean_t						wd_attachments_file_is_valid(wi_string_t *);
 static wi_string_t *					wd_attachments_folder_of_file(wi_string_t *);
 static void								wd_attachments_enumerate_folder(wi_string_t *, wd_attachments_func_t *);
 static wi_boolean_t						wd_attachments_find_folder(const char *);
@@ -222,7 +223,7 @@ wi_boolean_t wd_attachments_remove(wi_string_t *file, wi_string_t **error) {
 wd_attachment_state_t wd_attachments_state(wi_string_t *file) {
 	struct stat		sb;
 	
-	if(!wd_attachments_folder_is_own(wd_attachments_path(wd_attachments_folder_of_file(file))))
+	if(!wd_attachments_file_is_valid(file) || !wd_attachments_folder_is_own(wd_attachments_path(wd_attachments_folder_of_file(file))))
 		return WD_ATTACHMENT_UNKNOWN;
 	
 	/* with any other error it may still be there */
@@ -403,6 +404,14 @@ wi_string_t * wd_attachments_file_name(uint64_t number, wi_string_t *name, wd_pi
 /* On the disk */
 wi_string_t * wd_attachments_path(wi_string_t *file) {
 	return wi_string_with_format(WI_STR("%@/%@"), wd_settings->files, file);
+}
+
+
+
+/* The database can be from somebody else, and must not lead to files that this server has not created */
+static wi_boolean_t wd_attachments_file_is_valid(wi_string_t *file) {
+	return (strlen(wi_string_cstring(file)) == wi_string_length(file) &&
+			!wi_array_contains_data(wi_string_components_separated_by_string(file, WI_STR("/")), WI_STR("..")));
 }
 
 
