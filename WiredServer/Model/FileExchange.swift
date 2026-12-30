@@ -298,13 +298,17 @@ struct FileExchange {
 	}
 
 	/// A file is never missing in its place: older versions of the application would take a data folder without settings for a
-	/// damaged one, and move it away. So it gets a second name, and then the other one replaces it at once.
+	/// damaged one, and move it away. So it gets a second name, and then the other one replaces it at once. If the power fails,
+	/// the second name must be there before the first is gone.
 	private static func replace(_ path: String, with otherPath: String, savingAs savedPath: String) throws {
 		if Files.isSame(path, savedPath) || link(path, savedPath) == 0 {
+			try? Files.synchronize((savedPath as NSString).deletingLastPathComponent)
+
 			guard Darwin.rename(otherPath, path) == 0 else { throw Files.moveError(path) }
 		} else {
 			// Folders have only one name, and so do files on some volumes.
 			try Files.rename(path, to: savedPath)
+			try? Files.synchronize((savedPath as NSString).deletingLastPathComponent)
 			try Files.rename(otherPath, to: path)
 		}
 	}
