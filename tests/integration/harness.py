@@ -251,6 +251,20 @@ class Daemon:
         self.send_signal(number)
         return self.process.wait(STOP_TIMEOUT)
 
+    def stop_with_peak_memory(self):
+        """Stop the daemon and return the most bytes that it has used."""
+        ended = []
+
+        def has_ended():
+            ended[:] = os.wait4(self.process.pid, os.WNOHANG)
+            return ended[0] != 0
+
+        self.send_signal(signal.SIGTERM)
+        wait_until(has_ended, STOP_TIMEOUT, "%s did not stop" % self.name)
+        self.process.returncode = os.waitstatus_to_exitcode(ended[1])
+        self.check()
+        return ended[2].ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+
     def restart(self):
         status = self.stop()
         if status != 0:

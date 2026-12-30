@@ -91,6 +91,7 @@ void									wd_users_add_user(wd_user_t *);
 void									wd_users_remove_user(wd_user_t *);
 void									wd_users_remove_all_users(void);
 wi_array_t *							wd_users_all_users(void);
+wi_boolean_t							wd_users_member_is_logged_in(wi_string_t *);
 wd_user_t *								wd_users_user_with_uid(wd_uid_t);
 void									wd_users_set_user_for_thread(wd_user_t *);
 void									wd_users_unset_user_for_thread(void);

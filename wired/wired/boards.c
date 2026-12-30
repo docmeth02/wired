@@ -116,8 +116,8 @@ static wi_boolean_t						wd_board_allows(wd_store_value_t, wd_store_value_t, wi_
 static wd_store_grant_t *				wd_board_grant(wd_board_t *, wd_store_type_t, wi_string_t *);
 static wd_board_access_t				wd_board_access(wd_board_t *, wd_user_t *);
 static wd_member_t						wd_boards_member(wd_user_t *);
-static wi_boolean_t						wd_board_is_public(wd_board_t *, wi_array_t *);
-static wi_boolean_t						wd_board_is_read_by_everybody(wd_board_t *, wi_array_t *);
+static wi_boolean_t						wd_board_is_public(wd_board_t *, wi_data_t *);
+static wi_boolean_t						wd_board_is_read_by_everybody(wd_board_t *, wi_data_t *);
 static void								wd_boards_announce_board(wd_board_t *, wd_features_t);
 static void								wd_boards_announce_board_to_user(wd_board_state_t *, wd_user_t *);
 static void								wd_boards_sreply_removal(wd_user_t *, uint64_t);
@@ -137,9 +137,9 @@ static wi_array_t *						wd_boards_identify_grants(wi_array_t *, uint32_t *);
 static wi_string_t *					wd_boards_string_with_grants(wi_array_t *);
 static wi_array_t *						wd_boards_merge_grants(wi_array_t *, wi_array_t *);
 static uint32_t							wd_boards_change(uint64_t *, wd_boards_changes_t *);
-static uint32_t							wd_boards_apply_changes(uint64_t *, wd_boards_changes_t *, wi_array_t *, uint32_t, wi_array_t *);
+static uint32_t							wd_boards_apply_changes(uint64_t *, wd_boards_changes_t *, wi_array_t *, uint32_t, wi_data_t *);
 static wd_store_board_t *				wd_boards_attributes_by_changing(wd_store_board_t *, wd_boards_changes_t *);
-static uint32_t							wd_boards_check_link(wd_board_t *, wi_array_t *, wi_array_t **, wi_array_t **);
+static uint32_t							wd_boards_check_link(wd_board_t *, wi_data_t *, wi_array_t **, wi_array_t **);
 static void								wd_boards_add_files(wd_store_post_t *, uint64_t);
 static uint32_t							wd_boards_write(wd_store_post_t *, wd_board_t *);
 static wi_string_t *					wd_boards_identity_of_reader(void);
@@ -350,7 +350,7 @@ void wd_boards_update(void) {
 void wd_boards_update_public(void) {
 	wi_enumerator_t		*enumerator;
 	wi_mutable_array_t	*changed_boards, *restricted_boards;
-	wi_array_t			*accounts;
+	wi_data_t			*members;
 	wi_number_t			*number;
 	wd_board_t			*board;
 	wi_boolean_t		is_public;
@@ -360,16 +360,16 @@ void wd_boards_update_public(void) {
 	restricted_boards	= wi_mutable_array();
 	
 	wd_accounts_begin_reading();
-	accounts = wd_accounts_all_accounts();
+	members = wd_accounts_all_members();
 	wd_server_lock_publishing();
 	
 	enumerator = wi_array_data_enumerator(wd_boards);
 	
-	if(accounts && wd_boards_are_loaded)
+	if(members && wd_boards_are_loaded)
 		wd_boards_public_is_known = true;
 	
-	while(accounts && (board = wi_enumerator_next_data(enumerator))) {
-		is_public = wd_board_is_public(board, accounts);
+	while(members && (board = wi_enumerator_next_data(enumerator))) {
+		is_public = wd_board_is_public(board, members);
 		
 		if(is_public != board->is_public) {
 			number				= wi_number_with_int64(board->attributes->number);
@@ -599,24 +599,19 @@ static wd_member_t wd_boards_member(wd_user_t *user) {
 
 
 
-/* The accounts are all that exist */
-static wi_boolean_t wd_board_is_public(wd_board_t *board, wi_array_t *accounts) {
-	return (board->attributes->news || wd_board_is_read_by_everybody(board, accounts));
+/* The members are those of wd_accounts_all_members() */
+static wi_boolean_t wd_board_is_public(wd_board_t *board, wi_data_t *members) {
+	return (board->attributes->news || wd_board_is_read_by_everybody(board, members));
 }
 
 
 
-static wi_boolean_t wd_board_is_read_by_everybody(wd_board_t *board, wi_array_t *accounts) {
-	wi_enumerator_t		*enumerator;
-	wd_account_t		*account;
-	wd_member_t	member;
+static wi_boolean_t wd_board_is_read_by_everybody(wd_board_t *board, wi_data_t *members) {
+	const wd_member_t	*member = wi_data_bytes(members);
+	wi_uinteger_t		i, count = wi_data_length(members) / sizeof(*member);
 	
-	enumerator = wi_array_data_enumerator(accounts);
-	
-	while((account = wi_enumerator_next_data(enumerator))) {
-		member = wd_accounts_member(account);
-		
-		if(!(wd_board_access_for_member(board, &member) & WD_BOARD_READ))
+	for(i = 0; i < count; i++) {
+		if(!(wd_board_access_for_member(board, &member[i]) & WD_BOARD_READ))
 			return false;
 	}
 	
@@ -1193,7 +1188,8 @@ uint32_t wd_boards_edit(uint64_t number, wd_boards_changes_t *changes) {
 
 /* Creates a board if the number is 0. What accounts can do must not change before all sessions know about it. */
 static uint32_t wd_boards_change(uint64_t *number, wd_boards_changes_t *changes) {
-	wi_array_t			*grants, *accounts;
+	wi_array_t			*grants;
+	wi_data_t			*members;
 	wi_string_t			*name = NULL;
 	wi_uinteger_t		i;
 	uint32_t			code, grants_code = 0;
@@ -1220,7 +1216,7 @@ static uint32_t wd_boards_change(uint64_t *number, wd_boards_changes_t *changes)
 	grants = wd_boards_identify_grants(grants, &grants_code);
 	
 	links		= (changes->news != WD_BOARDS_UNCHANGED);
-	accounts	= (links || *number == 0 || changes->closed != WD_BOARDS_UNCHANGED || wi_array_count(grants) > 0) ? wd_accounts_all_accounts() : NULL;
+	members		= (links || *number == 0 || changes->closed != WD_BOARDS_UNCHANGED || wi_array_count(grants) > 0) ? wd_accounts_all_members() : NULL;
 	
 	if(links)
 		wd_news_begin_link();
@@ -1231,7 +1227,7 @@ static uint32_t wd_boards_change(uint64_t *number, wd_boards_changes_t *changes)
 			wd_news_prepare_link();
 		
 		wd_server_lock_publishing();
-		code = wd_boards_apply_changes(number, changes, grants, grants_code, accounts);
+		code = wd_boards_apply_changes(number, changes, grants, grants_code, members);
 		name = (code == 0) ? wd_boards_name(*number) : NULL;
 		wd_server_unlock_publishing();
 		
@@ -1261,8 +1257,8 @@ static uint32_t wd_boards_change(uint64_t *number, wd_boards_changes_t *changes)
 
 
 
-/* The code of the grants is the error that finding their accounts has caused. The accounts are all that exist, or NULL. */
-static uint32_t wd_boards_apply_changes(uint64_t *number, wd_boards_changes_t *changes, wi_array_t *grants, uint32_t grants_code, wi_array_t *accounts) {
+/* The code of the grants is the error that finding their accounts has caused. The members are all that exist, or NULL. */
+static uint32_t wd_boards_apply_changes(uint64_t *number, wd_boards_changes_t *changes, wi_array_t *grants, uint32_t grants_code, wi_data_t *members) {
 	wd_user_t			*user = wd_users_user_for_thread();
 	wi_array_t			*old_grants, *posts, *keys;
 	wd_board_t			*old_board = NULL, *board;
@@ -1299,8 +1295,8 @@ static uint32_t wd_boards_apply_changes(uint64_t *number, wd_boards_changes_t *c
 	wd_boards_set_grants(board, grants);
 	
 	/* without knowing the accounts, it is safer to take it for one that is not public */
-	if(accounts)
-		board->is_public = wd_board_is_public(board, accounts);
+	if(members)
+		board->is_public = wd_board_is_public(board, members);
 	else
 		board->is_public = (old_board && old_board->is_public && wi_array_count(grants) == 0 &&
 							changes->closed == WD_BOARDS_UNCHANGED && changes->news == WD_BOARDS_UNCHANGED);
@@ -1308,7 +1304,7 @@ static uint32_t wd_boards_apply_changes(uint64_t *number, wd_boards_changes_t *c
 	posts = keys = wi_array();
 	
 	if(board->attributes->news != (old_board && old_board->attributes->news)) {
-		code = board->attributes->news ? wd_boards_check_link(board, accounts, &posts, &keys) : wd_news_file_is_complete() ? 0 : WD_BOARDS_NEWS_HAVE_CHANGED;
+		code = board->attributes->news ? wd_boards_check_link(board, members, &posts, &keys) : wd_news_file_is_complete() ? 0 : WD_BOARDS_NEWS_HAVE_CHANGED;
 		
 		if(code != 0)
 			return code;
@@ -1381,17 +1377,17 @@ static wd_store_board_t * wd_boards_attributes_by_changing(wd_store_board_t *old
 
 /* Whether the board can be linked to the news, whose posts become its topics. If it has some already, the news must be empty,
    and nobody may see what could not be read before. */
-static uint32_t wd_boards_check_link(wd_board_t *board, wi_array_t *accounts, wi_array_t **posts, wi_array_t **keys) {
+static uint32_t wd_boards_check_link(wd_board_t *board, wi_data_t *members, wi_array_t **posts, wi_array_t **keys) {
 	uint64_t		topics = 0, last;
 	
 	if(wd_boards_linked_board())
 		return 516;
 	
-	if(!accounts || !wd_news_get_posts_for_link(posts, keys) ||
+	if(!members || !wd_news_get_posts_for_link(posts, keys) ||
 	   (board->attributes->number > 0 && !wd_store_board_counts(board->attributes->number, &topics, &last)))
 		return 500;
 	
-	return (topics == 0 || (wi_array_count(*posts) == 0 && wd_board_is_read_by_everybody(board, accounts))) ? 0 : 516;
+	return (topics == 0 || (wi_array_count(*posts) == 0 && wd_board_is_read_by_everybody(board, members))) ? 0 : 516;
 }
 
 

@@ -290,6 +290,26 @@ wi_array_t * wd_users_all_users(void) {
 
 
 
+/* Whether somebody is logged in as a member with it. Without a copy, as this is asked for many accounts. */
+wi_boolean_t wd_users_member_is_logged_in(wi_string_t *login) {
+	wi_enumerator_t		*enumerator;
+	wd_user_t			*user;
+	wi_boolean_t		result = false;
+	
+	wi_dictionary_rdlock(wd_users);
+	
+	enumerator = wi_dictionary_data_enumerator(wd_users);
+	
+	while(!result && (user = wi_enumerator_next_data(enumerator)))
+		result = (wd_user_state(user) == WD_USER_LOGGED_IN && wd_user_is_member(user) && wi_is_equal(wd_user_login(user), login));
+	
+	wi_dictionary_unlock(wd_users);
+	
+	return result;
+}
+
+
+
 /* Users who have not logged in don't exist for others */
 wd_user_t * wd_users_user_with_uid(wd_uid_t uid) {
 	wd_user_t     *user;

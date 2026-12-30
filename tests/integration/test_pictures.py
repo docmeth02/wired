@@ -12,7 +12,7 @@ import time
 import unittest
 
 import client
-from harness import account_line, user_fields, wait_until
+from harness import account_line, group_fields, user_fields, wait_until
 from test_boards import ADMIN, NEWS, BoardsTestCase, grants
 from test_maintenance import MaintenanceTestCase
 from test_rights import rights_line
@@ -655,6 +655,45 @@ class BoardPicturesTest(PicturesTestCase):
         self.assertIn("/Attachments/", self.listed(member, "t" + topic)[0]["pictures"])
         self.assertEqual(0, admin.run("DELETEUSER", "excluded").code)
         self.assertEqual("1", member.wait_for(361).attributes["public"])
+
+    def test_accounts_that_can_not_read_it(self):
+        """A single one is enough, whatever its password and wherever this was set."""
+        server = self.start_pictures(users=account_line(user_fields("open", group="group")), groups=account_line(group_fields("group")))
+        admin = self.pictures(server, "admin")
+        board = self.create(admin)
+        self.assertEqual("1", self.boards(admin)[board]["public"])
+        for command, public in ((("EDITBOARD", board, grants(("user", "open", 0, None, None))), None),
+                                (("EDITBOARD", board, grants(("user", "open", None, None, None))), "1"),
+                                (("EDITBOARD", board, grants(("group", "group", 0, None, None))), None),
+                                (("EDITBOARD", board, grants(("user", "open", 1, None, None))), "1"),
+                                (("EDITBOARD", board, "closed=1"), None),
+                                (("EDITBOARD", board, "closed=0"), "1"),
+                                (("EDITBOARD", board, grants(("user", "open", None, None, None))), None),
+                                (("EDITUSER", *user_fields("open")), "1"),
+                                (("EDITUSER", *user_fields("open"), "rights=read-boards=0"), None),
+                                (("EDITUSER", *user_fields("open", "secret")), None),
+                                (("EDITUSER", *user_fields("open"), "rights=read-boards="), "1")):
+            with self.subTest(command):
+                self.assertEqual(0, admin.run(*command).code)
+                self.assertEqual(public, self.boards(admin)[board].get("public"))
+
+    def test_memory_with_many_accounts(self):
+        """What each account can do is found out once for all boards, and without a copy of all sessions."""
+        server = self.start_pictures(users="".join(account_line(user_fields("user%d" % number)) for number in range(500)))
+
+        def peak():
+            server.restart()
+            for _ in range(20):
+                self.login(server)
+            self.reload(server)
+            return server.stop_with_peak_memory()
+
+        before = peak()
+        server.start()
+        admin = self.pictures(server, "admin")
+        for number in range(40):
+            self.create(admin, "Board %d" % number)
+        self.assertLess(peak() - before, 100 << 20)
 
     def test_news(self):
         server = self.start_pictures()
