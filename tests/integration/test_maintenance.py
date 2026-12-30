@@ -5,6 +5,8 @@ import pty
 import re
 import sqlite3
 import subprocess
+import threading
+import time
 import unittest
 
 import client
@@ -79,6 +81,23 @@ class DatabaseTest(MaintenanceTestCase):
         self.assertEqual(last, count)
         self.assertGreaterEqual(last, 20000)
         self.assertNotIn("Could not use", server.log())
+
+    def test_back_up_while_it_is_locked(self):
+        """A server that starts, ends or checks its log on a busy computer locks it for a moment."""
+        server = self.start()
+        self.say(self.member(server), "one")
+        server.stop()
+        connection = sqlite3.connect(server.path("database"), isolation_level=None, check_same_thread=False)
+        self.addCleanup(connection.close)
+        connection.execute("PRAGMA locking_mode = EXCLUSIVE")
+        connection.execute("BEGIN EXCLUSIVE")
+        timer = threading.Timer(2, connection.close)
+        timer.start()
+        self.addCleanup(timer.join)
+        started = time.monotonic()
+        self.command(server, "backup-database", "copy")
+        self.assertGreater(time.monotonic() - started, 1)
+        self.assertEqual([("one",)], self.query_file(server.path("copy"), "SELECT text FROM entries"))
 
     def test_restore(self):
         server = self.start()
