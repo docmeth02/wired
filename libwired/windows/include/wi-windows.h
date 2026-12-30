@@ -193,6 +193,7 @@ int								wi_windows_fstat(int, struct wi_windows_stat *);
 int								wi_windows_link(const char *, const char *);
 int								wi_windows_statvfs(const char *, struct statvfs *);
 int								wi_windows_open(const char *, int, ...);
+HANDLE WINAPI					wi_windows_create_private_file(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 ssize_t							wi_windows_pread(int, void *, size_t, long long);
 FILE *							wi_windows_fdopen(int, const char *);
 FILE *							wi_windows_fopen(const char *, const char *);

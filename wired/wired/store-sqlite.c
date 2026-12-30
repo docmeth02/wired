@@ -572,11 +572,30 @@ wi_boolean_t wd_store_connect(void) {
 
 
 
+/* The file must exist. On Windows, SQLite would give the files that it creates next to it the rights of the folder. */
+int wd_store_open_connection(wi_string_t *path, sqlite3 **database) {
+#ifdef _WIN32
+	sqlite3_vfs		*vfs;
+	int				result;
+	
+	*database	= NULL;
+	vfs			= sqlite3_vfs_find(NULL);
+	result		= vfs ? vfs->xSetSystemCall(vfs, "CreateFileW", (sqlite3_syscall_ptr) wi_windows_create_private_file) : SQLITE_ERROR;
+	
+	if(result != SQLITE_OK)
+		return result;
+#endif
+	
+	return sqlite3_open_v2(wi_string_cstring(path), database, SQLITE_OPEN_READWRITE, NULL);
+}
+
+
+
 static wi_boolean_t wd_store_open_database(wi_boolean_t create) {
 	if(create && !wd_store_create_file())
 		return false;
 	
-	if(sqlite3_open_v2(wi_string_cstring(wd_store_path), &wd_store_database, SQLITE_OPEN_READWRITE, NULL) != SQLITE_OK)
+	if(wd_store_open_connection(wd_store_path, &wd_store_database) != SQLITE_OK)
 		return wd_store_fail();
 	
 	sqlite3_busy_timeout(wd_store_database, WD_STORE_BUSY_TIMEOUT);
@@ -654,13 +673,6 @@ static wi_boolean_t wd_store_prepare_database(void) {
 	   wd_store_execute(NULL, "PRAGMA secure_delete = ON", "") != SQLITE_ROW ||
 	   wd_store_execute(NULL, "PRAGMA temp_store = MEMORY", "") != SQLITE_DONE)
 		return wd_store_fail();
-	
-#ifdef _WIN32
-	/* there, SQLite gives the log the rights of the folder instead of those of the database. The first query creates it. */
-	(void) wd_store_read_number(&reserved, "SELECT reserved FROM store", "");
-	(void) chmod(wi_string_cstring(wi_string_by_appending_string(wd_store_path, WI_STR("-wal"))), 0600);
-	(void) chmod(wi_string_cstring(wi_string_by_appending_string(wd_store_path, WI_STR("-shm"))), 0600);
-#endif
 	
 	/* the SQLite of macOS would leave it there when the database is closed */
 	sqlite3_file_control(wd_store_database, "main", SQLITE_FCNTL_PERSIST_WAL, &persistent);

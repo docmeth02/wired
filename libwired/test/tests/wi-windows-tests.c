@@ -24,6 +24,8 @@ WI_TEST_EXPORT void						wi_test_windows_long_paths(void);
 WI_TEST_EXPORT void						wi_test_windows_open_files(void);
 WI_TEST_EXPORT void						wi_test_windows_links(void);
 WI_TEST_EXPORT void						wi_test_windows_private_files(void);
+WI_TEST_EXPORT void						wi_test_windows_replaceable_files(void);
+WI_TEST_EXPORT void						wi_test_windows_files_of_other_libraries(void);
 WI_TEST_EXPORT void						wi_test_windows_without_administrator(void);
 WI_TEST_EXPORT void						wi_test_windows_free_space(void);
 WI_TEST_EXPORT void						wi_test_windows_signals(void);
@@ -507,6 +509,92 @@ void wi_test_windows_private_files(void) {
 	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(WI_STR("text"), file), "%m");
 	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_windows_rights(file), wi_string_with_format(WI_STR("D:AI(A;ID;FA;;;%@)(A;ID;FA;;;SY)(A;ID;FA;;;BA)"), user), "");
 	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_windows_contents(file), WI_STR("text"), "");
+	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(path), "%m");
+}
+
+
+
+static void _wi_test_windows_set_rights(wi_string_t *path, const char *rights) {
+	PSECURITY_DESCRIPTOR	descriptor;
+	PACL					acl;
+	BOOL					present, defaulted;
+	wchar_t					wide[2 * MAX_PATH];
+
+	_wi_test_windows_wide_path(path, L"", wide);
+	wide[wcslen(wide) - 1] = 0;
+
+	WI_TEST_ASSERT_TRUE(ConvertStringSecurityDescriptorToSecurityDescriptorA(rights, SDDL_REVISION_1, &descriptor, NULL), "");
+	WI_TEST_ASSERT_TRUE(GetSecurityDescriptorDacl(descriptor, &present, &acl, &defaulted), "");
+	WI_TEST_ASSERT_EQUALS(SetNamedSecurityInfoW(wide, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, NULL, NULL, acl, NULL), (DWORD) ERROR_SUCCESS, "");
+	LocalFree(descriptor);
+}
+
+
+
+/* Either right is enough to replace a file: to delete it, or to delete what is in the folder. */
+
+void wi_test_windows_replaceable_files(void) {
+	wi_string_t		*path, *file;
+	const char		*cpath;
+	HANDLE			token, restricted;
+
+	path	= _wi_test_windows_folder();
+	file	= wi_string_by_appending_path_component(path, WI_STR("file"));
+	cpath	= wi_string_cstring(file);
+
+	/* an administrator who may restore backups can replace everything */
+	WI_TEST_ASSERT_TRUE(OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_IMPERSONATE | TOKEN_ASSIGN_PRIMARY, &token), "");
+	WI_TEST_ASSERT_TRUE(CreateRestrictedToken(token, DISABLE_MAX_PRIVILEGE, 0, NULL, 0, NULL, 0, NULL, &restricted), "");
+	WI_TEST_ASSERT_TRUE(ImpersonateLoggedOnUser(restricted), "");
+
+	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(WI_STR("text"), file), "%m");
+	WI_TEST_ASSERT_EQUALS(faccessat(AT_FDCWD, cpath, W_OK, AT_EACCESS), 0, "%m");
+
+	/* everything but DELETE, in a folder with everything but FILE_DELETE_CHILD */
+	_wi_test_windows_set_rights(file, "D:P(A;;0x1e01ff;;;WD)");
+	WI_TEST_ASSERT_EQUALS(faccessat(AT_FDCWD, cpath, W_OK, AT_EACCESS), 0, "%m");
+	_wi_test_windows_set_rights(path, "D:P(A;;0x1f01bf;;;WD)");
+	WI_TEST_ASSERT_EQUALS(faccessat(AT_FDCWD, wi_string_cstring(path), W_OK, AT_EACCESS), 0, "%m");
+	WI_TEST_ASSERT_EQUALS(faccessat(AT_FDCWD, cpath, W_OK, AT_EACCESS), -1, "");
+	WI_TEST_ASSERT_EQUALS(errno, EACCES, "");
+	WI_TEST_ASSERT_EQUALS(faccessat(AT_FDCWD, cpath, R_OK, AT_EACCESS), 0, "%m");
+
+	_wi_test_windows_set_rights(file, "D:P(A;;FA;;;WD)");
+	WI_TEST_ASSERT_EQUALS(faccessat(AT_FDCWD, cpath, W_OK, AT_EACCESS), 0, "%m");
+	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(path), "%m");
+
+	RevertToSelf();
+	CloseHandle(restricted);
+	CloseHandle(token);
+}
+
+
+
+void wi_test_windows_files_of_other_libraries(void) {
+	wi_string_t		*path, *file, *private_rights, *rights;
+	wchar_t			wide[2 * MAX_PATH];
+	HANDLE			handle;
+
+	path			= _wi_test_windows_folder();
+	file			= wi_string_by_appending_path_component(path, WI_STR("file"));
+	private_rights	= wi_string_with_format(WI_STR("D:P(A;;FA;;;%@)(A;;FA;;;SY)(A;;FA;;;BA)"), _wi_test_windows_user());
+
+	_wi_test_windows_wide_path(path, L"file", wide);
+	handle = wi_windows_create_private_file(wide, GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+	WI_TEST_ASSERT_TRUE(handle == INVALID_HANDLE_VALUE && GetLastError() == ERROR_FILE_NOT_FOUND, "");
+
+	handle = wi_windows_create_private_file(wide, GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, 0, NULL);
+	WI_TEST_ASSERT_TRUE(handle != INVALID_HANDLE_VALUE, "");
+	CloseHandle(handle);
+	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_windows_rights(file), private_rights, "");
+
+	/* what is there already keeps its rights */
+	WI_TEST_ASSERT_TRUE(wi_fs_set_mode_for_path(file, 0644), "%m");
+	rights = _wi_test_windows_rights(file);
+	handle = wi_windows_create_private_file(wide, GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, 0, NULL);
+	WI_TEST_ASSERT_TRUE(handle != INVALID_HANDLE_VALUE, "");
+	CloseHandle(handle);
+	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_windows_rights(file), rights, "");
 	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(path), "%m");
 }
 

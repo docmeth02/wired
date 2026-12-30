@@ -46,6 +46,7 @@ extern wi_boolean_t					wd_store_has_remains;
 
 
 wi_boolean_t						wd_store_connect(void);
+int									wd_store_open_connection(wi_string_t *, sqlite3 **);
 int									wd_store_prepare(sqlite3_stmt **, const char *, const char *, va_list);
 int									wd_store_query(sqlite3_stmt **, const char *, const char *, ...);
 int									wd_store_execute(wi_string_t **, const char *, const char *, ...);

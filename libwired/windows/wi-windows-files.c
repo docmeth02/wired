@@ -759,7 +759,9 @@ int wi_windows_fstat(int fd, struct wi_windows_stat *sb) {
 
 
 
-/* Whether the user could write to a file, or add something to a folder. Everything that exists can be read here. */
+/* Whether the user could write to a file and replace it, or add something to a folder. The rights to a folder don't tell
+   whether the files in it can be replaced, but Windows takes them into account for each file. Everything that exists can be
+   read here. */
 
 int wi_windows_access(const char *string, int mode) {
 	struct wi_windows_stat	sb;
@@ -771,7 +773,7 @@ int wi_windows_access(const char *string, int mode) {
 	if(!(mode & W_OK))
 		return 0;
 
-	handle = _wi_windows_open_string(string, S_ISDIR(sb.st_mode) ? FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY : GENERIC_WRITE, 0);
+	handle = _wi_windows_open_string(string, S_ISDIR(sb.st_mode) ? FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY : GENERIC_WRITE | DELETE, 0);
 
 	if(handle == INVALID_HANDLE_VALUE)
 		return -1;
@@ -1085,6 +1087,33 @@ int wi_windows_open(const char *string, int flags, ...) {
 		CloseHandle(handle);
 
 	return fd;
+}
+
+
+
+/* Takes the place of CreateFileW() in other libraries, so that nobody else can read what they create. A file that is already
+   there keeps its rights. */
+
+HANDLE WINAPI wi_windows_create_private_file(LPCWSTR path, DWORD access, DWORD sharing, LPSECURITY_ATTRIBUTES attributes, DWORD disposition, DWORD flags, HANDLE template) {
+	SECURITY_ATTRIBUTES		security = { .nLength = sizeof(security) };
+	HANDLE					handle;
+	DWORD					windows_error;
+
+	if(disposition == OPEN_EXISTING || disposition == TRUNCATE_EXISTING)
+		return CreateFileW(path, access, sharing, attributes, disposition, flags, template);
+
+	security.bInheritHandle			= (attributes && attributes->bInheritHandle);
+	security.lpSecurityDescriptor	= _wi_windows_private_descriptor(0);
+
+	if(!security.lpSecurityDescriptor)
+		return INVALID_HANDLE_VALUE;
+
+	handle			= CreateFileW(path, access, sharing, &security, disposition, flags, template);
+	windows_error	= GetLastError();
+	LocalFree(security.lpSecurityDescriptor);
+	SetLastError(windows_error);
+
+	return handle;
 }
 
 
