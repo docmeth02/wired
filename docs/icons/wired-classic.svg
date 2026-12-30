@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+	<defs>
+		<linearGradient id="rim" x1="0" y1="22" x2="0" y2="106" gradientUnits="userSpaceOnUse">
+			<stop offset="0" stop-color="#17680f"/><stop offset=".5" stop-color="#1a8f0c"/><stop offset=".8" stop-color="#1dc00a"/><stop offset="1" stop-color="#1eff00"/>
+		</linearGradient>
+		<linearGradient id="glass" x1="0" y1="26" x2="0" y2="104" gradientUnits="userSpaceOnUse">
+			<stop offset="0" stop-color="#5da356"/><stop offset=".14" stop-color="#3f8f38"/><stop offset=".34" stop-color="#1b7a11"/><stop offset=".5" stop-color="#1b920d"/><stop offset=".68" stop-color="#1ebc0b"/><stop offset=".84" stop-color="#20dc09"/><stop offset=".94" stop-color="#1ecb08"/><stop offset="1" stop-color="#1aa807"/>
+		</linearGradient>
+		<radialGradient id="shine"><stop offset="0" stop-color="#fff"/><stop offset=".48" stop-color="#fff"/><stop offset=".56" stop-color="#fff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+		<filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2"/></filter>
+		<filter id="edge"><feGaussianBlur stdDeviation=".35"/></filter>
+		<clipPath id="ball"><circle cx="64" cy="64" r="42"/></clipPath>
+		<path id="left" d="M13.2 62C8.6 66 5.2 71 5.2 75.4C5.2 81 8.4 84.1 14.5 84.1C29 84.1 47 73.5 67.5 60L62 53.6C46 63.5 30 75.9 14 75.9C8.8 75.9 8.6 70 13.2 62Z"/>
+		<path id="right" d="M102.6 32.7C109 31 114 31.6 117.3 34.2C121 37.1 122.2 41.6 119.2 46.2C112 57.2 92 69 71 82.3L66 75.8C80 67.5 98.5 55 107 46.5C113.8 39.7 114.8 34 102.6 32.7Z"/>
+		<g id="wire"><use href="#left"/><use href="#right"/><circle cx="70.4" cy="51.9" r="9"/><circle cx="64.3" cy="80.7" r="9"/></g>
+	</defs>
+	<path fill="#050505" d="M18 54C9.5 59.5 .8 67.5 .8 75.6C.8 83.8 6.3 88.6 14.5 88.6C17 88.6 19.5 88.4 22 88L40 64ZM96 31C105 27.4 114.5 26.8 120.3 30.6C127 35 127.7 42.8 123 49.2C119.5 54 115 58.4 109.5 62.5L84 60Z"/>
+	<circle cx="64" cy="64" r="49" fill="#050505"/>
+	<circle cx="64" cy="64" r="42" fill="url(#rim)"/>
+	<circle cx="64" cy="64.9" r="39" fill="url(#glass)" filter="url(#edge)"/>
+	<g clip-path="url(#ball)"><use href="#wire" y="4.5" fill="#0c5c04" opacity=".6" filter="url(#soft)"/></g>
+	<circle cx="48.4" cy="39.4" r="8.6" fill="url(#shine)"/>
+	<use href="#wire" fill="#fff"/>
+</svg>
