@@ -333,7 +333,7 @@ final class ResetTests: ServerAppTestCase {
 					try FileExchange.undo(folder, keepsNewFiles: false)
 				} else {
 					XCTAssertThrowsError(try WCServer.shared().start()) { error in
-						XCTAssertTrue((error as NSError).localizedRecoverySuggestion?.contains("A reset of this server was interrupted") == true, "\(error)")
+						XCTAssertTrue((error as NSError).localizedRecoverySuggestion?.contains("A reset or a restore of this server was interrupted") == true, "\(error)")
 					}
 					try await openAgain()
 				}
