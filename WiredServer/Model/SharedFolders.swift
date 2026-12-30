@@ -5,14 +5,14 @@ import WiredServerModel
 struct SharedFolders {
 	/// That of this server.
 	private let currentPath: String
-	/// Names in the data folder that are for something else.
-	private let reservedNames: Set<String>
+	/// What is for something else, in the data folder or wherever this server has it.
+	private let reservedPaths: [String]
 	private let dataPath = Files.resolved(WCDataPath())
 
 	init(server: ServerFiles, standard: WCConfig) {
 		currentPath = server.paths["files"]!
-		reservedNames = Set((ServerFiles.settingsOfPaths.filter { $0 != "files" }.map { standard.string(forKey: $0).lowercased() })
-			+ ["etc", FileExchange.folderName.lowercased()])
+		reservedPaths = ServerFiles.settingsOfPaths.filter { $0 != "files" }.flatMap { [Files.resolved(standard.path(forKey: $0)), server.paths[$0]!] }
+			+ ["etc", FileExchange.folderName].map { [dataPath] in dataPath + "/" + $0 }
 	}
 
 	/// The one of the settings if it can be used here, or the present one. Files of a backup only go to one that is free, or to a
@@ -48,11 +48,11 @@ struct SharedFolders {
 	private func isForDocuments(_ path: String) -> Bool {
 		if Files.isInside(dataPath, path) { return false }
 
-		if path.hasPrefix(dataPath + "/") {
-			return !reservedNames.contains(path.dropFirst(dataPath.count + 1).split(separator: "/").first.map { $0.lowercased() } ?? "")
-		}
+		let lowercasedPath = path.lowercased() + "/"
 
-		return [Files.resolved(NSHomeDirectory()), "/Users/Shared", "/Volumes"].contains { folder in
+		if reservedPaths.map({ $0.lowercased() + "/" }).contains(where: { $0.hasPrefix(lowercasedPath) || lowercasedPath.hasPrefix($0) }) { return false }
+
+		return path.hasPrefix(dataPath + "/") || [Files.resolved(NSHomeDirectory()), "/Users/Shared", "/Volumes"].contains { folder in
 			path.hasPrefix(folder + "/")
 				&& !path.dropFirst(folder.count + 1).split(separator: "/").contains { $0.hasPrefix(".") || $0.lowercased() == "library" }
 		}
@@ -64,18 +64,18 @@ struct SharedFolders {
 		return stat(path, &information) == 0 && information.st_mode & S_IFMT == S_IFDIR
 	}
 
-	/// Whether nothing is there, or only the empty folders of a new server.
+	/// Whether nothing is there, or only the empty folders of a new server, which have their types and marks in ".wired".
 	static func isFree(_ path: String) -> Bool {
 		guard Files.exists(path) else { return true }
 
 		func names(in path: String) -> Set<String>? {
-			(try? FileManager.default.contentsOfDirectory(atPath: path)).map { Set($0).subtracting([".DS_Store", ".localized", ".wired"]) }
+			(try? FileManager.default.contentsOfDirectory(atPath: path)).map { Set($0).subtracting([".DS_Store", ".localized"]) }
 		}
 
-		let folders = names(in: WCInstaller.path(ofDefault: "files")) ?? []
+		let folders = (names(in: WCInstaller.path(ofDefault: "files")) ?? []).union(["Attachments"])
 
 		guard let found = names(in: path), found.isSubset(of: folders) else { return false }
 
-		return found.allSatisfy { names(in: path + "/" + $0)?.isEmpty == true }
+		return found.allSatisfy { names(in: path + "/" + $0)?.isSubset(of: [".wired"]) == true }
 	}
 }

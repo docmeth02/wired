@@ -1,4 +1,5 @@
 import Foundation
+import WiredServerModel
 
 /// Both also work if the application can't read the accounts or the settings.
 extension ServerModel {
@@ -49,15 +50,18 @@ extension ServerModel {
 		} completion: { restore in
 			guard let restore, !self.isQuitting, self.prompter.confirms(.restore(restore.contents)) else { return }
 
-			let progress = Progress()
+			let progress = Progress(), wasRunning = WCServer.shared().isRunning()
 
 			self.run(String(localized: "Restoring the server…"), operation: progress) {
 				restore.perform(progress: progress)
 			} completion: { outcome in
 				self.finish(outcome)
 
-				if outcome?.replaced.isEmpty == false, !self.isQuitting {
-					_ = self.accounts.ensureAdministratorPassword()
+				guard outcome?.replaced.isEmpty == false, !self.isQuitting, WCServer.shared().administratorNameWithoutPassword() != nil else { return }
+
+				// Without a password, it could not start.
+				if self.accounts.ensureAdministratorPassword(), wasRunning {
+					self.startOrStop()
 				}
 			}
 		}

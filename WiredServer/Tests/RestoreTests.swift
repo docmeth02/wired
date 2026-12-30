@@ -435,9 +435,11 @@ final class RestoreTests: ServerAppTestCase {
 
 		let count = prompter.passwordRequests.count
 
+		prompter.passwords = ["another"]
 		await model.restore()
-		try await wait { model.progress == nil && self.prompter.restored.count == 1 }
+		try await wait { model.progress == nil && self.prompter.restored.count == 1 && model.status.isRunning }
 		XCTAssertEqual(prompter.passwordRequests.count, count + 1)
+		XCTAssertNil(WCServer.shared().administratorNameWithoutPassword())
 	}
 
 	/// Quitting cancels what can take long, and waits until everything is cleaned up.
@@ -792,7 +794,6 @@ final class RestoreTests: ServerAppTestCase {
 		XCTAssertEqual(place(home + "/" + name), Files.resolved(home) + "/" + name)
 		XCTAssertEqual(place("other"), Files.resolved(path("other")))
 		XCTAssertEqual(place("/Users/Shared", includesFiles: false), current)
-
 		XCTAssertEqual(place("other", includesFiles: false), current)
 		try FileManager.default.createDirectory(atPath: path("other"), withIntermediateDirectories: false)
 		XCTAssertEqual(place("other", includesFiles: false), Files.resolved(path("other")))
@@ -802,6 +803,41 @@ final class RestoreTests: ServerAppTestCase {
 		}
 
 		XCTAssertEqual(place(folder.path, includesFiles: false), current)
+
+		// This server has its accounts where the other one had its files.
+		try FileManager.default.createDirectory(atPath: path("private"), withIntermediateDirectories: false)
+
+		let config = try config()
+
+		config.setString("private/users", forKey: "users")
+		try config.save()
+		standard.setString("private", forKey: "files")
+		XCTAssertEqual(try SharedFolders(server: ServerFiles(), standard: WCConfig(contentsOfFile: WCInstaller.path(ofDefault: "etc/wired.conf")))
+			.path(for: standard, includesFiles: false), current)
+	}
+
+	func testFreeFolders() throws {
+		let shared = folder.appending(path: "Shared"), files = FileManager.default
+
+		XCTAssertTrue(SharedFolders.isFree(shared.path))
+
+		for name in ["Uploads/.wired", "Attachments/.wired"] {
+			try files.createDirectory(at: shared.appending(path: name), withIntermediateDirectories: true)
+		}
+
+		try Data().write(to: shared.appending(path: ".DS_Store"))
+		try Data().write(to: shared.appending(path: "Uploads/.wired/type"))
+		XCTAssertTrue(SharedFolders.isFree(shared.path))
+
+		for name in ["Text.txt", ".hidden", "Uploads/Text.txt", "Attachments/2027-01/1.png", ".wired/comments", "Folder/x"] {
+			let file = shared.appending(path: name), existed = Files.exists(file.deletingLastPathComponent().path)
+
+			try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+			try Data().write(to: file)
+			XCTAssertFalse(SharedFolders.isFree(shared.path), name)
+			try files.removeItem(at: existed ? file : file.deletingLastPathComponent())
+			XCTAssertTrue(SharedFolders.isFree(shared.path), name)
+		}
 	}
 
 	/// The files that were put there while the copies were made stay.
@@ -810,16 +846,28 @@ final class RestoreTests: ServerAppTestCase {
 		try backUp(includesFiles: true)
 		_ = try await replaceServer()
 
-		let restore = try ServerRestore(url, progress: Progress()), before = read("users")
+		let restore = try ServerRestore(url, progress: Progress()), before = read("users"), file = path("files/Text.txt")
 
-		try write("new", to: "files/Text.txt")
+		for isCopying in [false, true] {
+			let progress = Progress()
+			let observation = progress.observe(\.completedUnitCount) { progress, _ in
+				if isCopying, progress.completedUnitCount == progress.totalUnitCount {
+					try? "new".write(toFile: file, atomically: false, encoding: .utf8)
+				}
+			}
 
-		let outcome = restore.perform(progress: Progress())
+			if !isCopying { try write("new", to: "files/Text.txt") }
 
-		XCTAssertEqual(outcome.errors.map(\.localizedDescription), ["The folder “\(Files.resolved(path("files")))” is not empty any more"])
-		XCTAssertEqual(read("files/Text.txt"), "new")
-		XCTAssertEqual(read("users"), before)
-		XCTAssertEqual(try leftovers(), [])
+			let outcome = restore.perform(progress: progress)
+
+			observation.invalidate()
+			XCTAssertEqual(progress.completedUnitCount == progress.totalUnitCount, isCopying)
+			XCTAssertEqual(outcome.errors.map(\.localizedDescription), ["The folder “\(Files.resolved(path("files")))” is not empty any more"])
+			XCTAssertEqual(read("files/Text.txt"), "new")
+			XCTAssertEqual(read("users"), before)
+			XCTAssertEqual(try leftovers(), [])
+			try FileManager.default.removeItem(atPath: file)
+		}
 	}
 
 	func testOtherVolume() async throws {
