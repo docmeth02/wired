@@ -209,6 +209,15 @@ class EventsTest(EventsTestCase):
         self.assertEqual(0, admin.run("COMMENT", "/." * 60000 + "/" * 60000 + "readme.txt", "text").code)
         self.assertEqual([("file-changed", {"path": "/readme.txt"})], self.events(admin))
 
+    def test_link_that_leads_nowhere(self):
+        """It is a file with a comment of its own, also while its volume is not there."""
+        server = self.start()
+        os.symlink("missing", server.file("link"))
+        admin = self.full(server)
+        self.assertEqual([0, 0], [admin.run("COMMENT", "/link", "text").code, admin.run("COMMENT", "/missing", "text").code])
+        self.assertEqual("text", admin.stat("/link")["comment"])
+        self.assertEqual([("file-changed", {"path": "/link"})], self.events(admin))
+
     def test_details_of_what_is_hidden(self):
         """Who can't see the place or the board does not learn what was there either, or whose it was."""
         server = self.start(files={"files/box/.wired/type": "3"}, users=account_line(user_fields("member", "secret", upload=1)))

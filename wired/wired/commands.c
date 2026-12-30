@@ -1460,7 +1460,7 @@ static void wd_cmd_comment(wi_array_t *arguments) {
 	/* it also succeeds for a file that does not exist */
 	if(!wd_files_set_comment(path, comment))
 		wd_reply(500, WI_STR("Command Failed"));
-	else if(wi_fs_path_exists(realpath, NULL))
+	else if(wi_fs_lstat_path(realpath, NULL))
 		wd_events_add_with_paths("file-changed", path, NULL);
 }
 
@@ -3329,7 +3329,7 @@ static void wd_cmd_type(wi_array_t *arguments) {
 	/* it also succeeds for a file that does not exist */
 	if(!wd_files_set_type(path, type))
 		wd_reply_error();
-	else if(wi_fs_path_exists(realpath, NULL))
+	else if(wi_fs_lstat_path(realpath, NULL))
 		wd_events_add_with_paths("file-changed", path, NULL);
 }
 
