@@ -755,35 +755,6 @@
         }
       }
     },
-    "Another copy of Wired Classic Server does this. Try again in a moment." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eine andere Kopie von Wired Classic Server ist dabei. Versuchen Sie es gleich noch einmal."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Une autre copie de Wired Classic Server s’en charge. Réessayez dans un instant."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se ne occupa un’altra copia di Wired Classic Server. Riprova tra un momento."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "別の Wired Classic Server が実行中です。しばらくしてからもう一度試してください。"
-          }
-        }
-      }
-    },
     "Another program has added a group with this name. Nothing was saved. Choose another name for yours and save again." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7889,35 +7860,6 @@
         }
       }
     },
-    "The server is being reset already" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Server wird bereits zurückgesetzt"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le serveur est déjà en cours de réinitialisation"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il server è già in fase di ripristino"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サーバはすでにリセット中です"
-          }
-        }
-      }
-    },
     "The server is not running." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10496,6 +10438,296 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "既存のサーバのファイルがそこにあるため、何も読み込まれませんでした。フォルダが接続されていないボリュームにある場合は、接続してからアプリケーションをもう一度開いてください。"
+          }
+        }
+      }
+    },
+    "%@ are needed, and %@ are free." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ werden benötigt, und %2$@ sind frei."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ sont nécessaires et %2$@ sont libres."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servono %1$@, e %2$@ sono liberi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@が必要ですが、空き容量は%2$@です。"
+          }
+        }
+      }
+    },
+    "A backup has the passwords and the key of the server, and everybody could download it there. Choose another folder." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Backup enthält die Passwörter und den Schlüssel des Servers, und dort könnte es jeder laden. Wählen Sie einen anderen Ordner."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une sauvegarde contient les mots de passe et la clé du serveur, et tout le monde pourrait la télécharger à cet endroit. Choisissez un autre dossier."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un backup contiene le password e la chiave del server, e lì chiunque potrebbe scaricarlo. Scegli un’altra cartella."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バックアップにはサーバのパスワードと鍵が含まれており、そこに置くと誰でもダウンロードできてしまいます。別のフォルダを選択してください。"
+          }
+        }
+      }
+    },
+    "Another copy of Wired Classic Server resets, backs up or restores the server. Try again in a moment." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine andere Kopie von Wired Classic Server setzt den Server zurück, sichert ihn oder stellt ihn wieder her. Versuchen Sie es gleich noch einmal."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une autre copie de Wired Classic Server réinitialise, sauvegarde ou restaure le serveur. Réessayez dans un instant."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un’altra copia di Wired Classic Server sta reimpostando il server, oppure ne sta creando o ripristinando un backup. Riprova tra un momento."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別の Wired Classic Server がサーバのリセット、バックアップ、または復元を行っています。しばらくしてからもう一度試してください。"
+          }
+        }
+      }
+    },
+    "Could not read “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ konnte nicht gelesen werden"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de lire « %@ »"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile leggere “%@”"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”を読み込めませんでした"
+          }
+        }
+      }
+    },
+    "It is not replaced. Choose another name." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wird nicht ersetzt. Wählen Sie einen anderen Namen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet élément n’est pas remplacé. Choisissez un autre nom."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’elemento non viene sostituito. Scegli un altro nome."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これは置き換えられません。別の名前を選択してください。"
+          }
+        }
+      }
+    },
+    "The backup would be incomplete. If the folder is on a volume that is not connected, connect it and try again. Otherwise correct the path in etc/wired.conf in the data folder first." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Backup wäre unvollständig. Wenn der Ordner auf einem Volume liegt, das nicht verbunden ist, verbinden Sie es und versuchen Sie es erneut. Korrigieren Sie sonst zuerst den Pfad in etc/wired.conf im Datenordner."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sauvegarde serait incomplète. Si le dossier se trouve sur un volume qui n’est pas connecté, connectez-le et réessayez. Sinon, corrigez d’abord le chemin dans etc/wired.conf dans le dossier de données."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il backup sarebbe incompleto. Se la cartella si trova su un volume non collegato, collegalo e riprova. Altrimenti correggi prima il percorso in etc/wired.conf nella cartella dei dati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バックアップが不完全になります。フォルダが接続されていないボリュームにある場合は、接続してからもう一度試してください。そうでない場合は、先にデータフォルダの etc/wired.conf のパスを修正してください。"
+          }
+        }
+      }
+    },
+    "The database can’t be used" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Datenbank kann nicht verwendet werden"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La base de données est inutilisable"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il database non può essere usato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "データベースを使用できません"
+          }
+        }
+      }
+    },
+    "The files of the server are in use" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Dateien des Servers werden gerade verwendet"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les fichiers du serveur sont en cours d’utilisation"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I file del server sono in uso"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバのファイルは使用中です"
+          }
+        }
+      }
+    },
+    "There is not enough space in “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In „%@“ ist nicht genug Platz"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’espace est insuffisant dans « %@ »"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo spazio in “%@” non è sufficiente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”に十分な空き容量がありません"
+          }
+        }
+      }
+    },
+    "“%@” is not a backup" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ ist kein Backup"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » n’est pas une sauvegarde"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” non è un backup"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”はバックアップではありません"
           }
         }
       }

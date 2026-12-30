@@ -8,6 +8,15 @@ enum Files {
 		(path as NSString).resolvingSymlinksInPath
 	}
 
+	/// Without any link. There must be something.
+	static func realPath(_ path: String) throws -> String {
+		guard let real = realpath(path, nil) else { throw FileError.unreadable(path, errno) }
+
+		defer { free(real) }
+
+		return String(cString: real)
+	}
+
 	static func exists(_ path: String) -> Bool {
 		var information = stat()
 
@@ -86,5 +95,50 @@ enum Files {
 		let reason = String(cString: strerror(errno))
 
 		return WCErrorWithDescription(String(localized: "Could not move “\(path)”"), reason)
+	}
+
+	/// With everything in it, also if somebody has taken the permission to change it from themselves.
+	static func removeTree(_ path: String) throws {
+		if (try? FileManager.default.removeItem(atPath: path)) != nil || !exists(path) { return }
+
+		lchmod(path, 0o700)
+
+		for name in try FileManager.default.subpathsOfDirectory(atPath: path) {
+			var information = stat()
+
+			if lstat(path + "/" + name, &information) == 0, information.st_mode & S_IFMT == S_IFDIR {
+				chmod(path + "/" + name, 0o700)
+			}
+		}
+
+		do {
+			try FileManager.default.removeItem(atPath: path)
+		} catch {
+			throw WCErrorWithDescription(String(localized: "Could not delete “\(path)”"), error.localizedDescription)
+		}
+	}
+
+	/// Before something is written there. A volume that doesn't say how much is free finds out by itself.
+	static func checkSpace(for size: UInt64, at path: String) throws {
+		var information = statfs()
+
+		guard statfs(path, &information) == 0 else { return }
+
+		let available = information.f_bavail * UInt64(information.f_bsize)
+
+		guard size <= available else {
+			throw WCErrorWithDescription(String(localized: "There is not enough space in “\(path)”"),
+				String(localized: "\(formatted(size)) are needed, and \(formatted(available)) are free."))
+		}
+	}
+
+	static func formatted(_ size: UInt64) -> String {
+		Int64(clamping: size).formatted(.byteCount(style: .file))
+	}
+
+	/// Whether a copy from one folder to the other takes no space.
+	static func canClone(from path: String, to otherPath: String) -> Bool {
+		volume(of: path) == volume(of: otherPath)
+			&& (try? URL(filePath: path).resourceValues(forKeys: [.volumeSupportsFileCloningKey]))?.volumeSupportsFileCloning == true
 	}
 }

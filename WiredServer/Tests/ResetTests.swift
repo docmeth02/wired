@@ -7,35 +7,7 @@ import XCTest
 
 /// What a reset replaces, what it keeps, and that nothing is lost.
 final class ResetTests: ServerAppTestCase {
-	/// What `session.py` finds.
-	private struct Found: Decodable, Equatable {
-		var chat: [String]
-		var ownsChat: Bool
-		var boards: [String]
-		var boardsOfGuests: [String]
-	}
-
 	private static let noPassword = "admin:::1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:0:0:0:0:1"
-
-	@discardableResult
-	private func runSession(_ action: String, _ model: ServerModel, password: String = "secret", line: UInt = #line) async throws -> Data {
-		let environment = ProcessInfo.processInfo.environment
-		let process = Process()
-		let output = Pipe()
-
-		process.executableURL = URL(filePath: try XCTUnwrap(environment["PYTHON"], "run this with ctest"))
-		process.arguments = [try XCTUnwrap(environment["WIRED_SERVER_SOURCES"]) + "/Tests/session.py", model.config.port, password, action]
-		process.standardOutput = output
-		try process.run()
-		try await wait { !process.isRunning }
-		XCTAssertEqual(process.terminationStatus, 0, line: line)
-
-		return output.fileHandleForReading.availableData
-	}
-
-	private func look(_ model: ServerModel, password: String = "new password", line: UInt = #line) async throws -> Found {
-		try JSONDecoder().decode(Found.self, from: await runSession("look", model, password: password, line: line))
-	}
 
 	private func reset(_ model: ServerModel, _ kind: ServerReset.Kind) async throws -> ServerReset.Contents {
 		let count = prompter.questions.count
@@ -58,11 +30,6 @@ final class ResetTests: ServerAppTestCase {
 		return contents
 	}
 
-	private func stop(_ model: ServerModel) async throws {
-		model.startOrStop()
-		try await wait { model.progress == nil && !model.status.isRunning }
-	}
-
 	/// The folder with what was replaced last.
 	private func replacedFolder(line: UInt = #line) throws -> URL {
 		let url = try XCTUnwrap(prompter.replaced.last?.first, "\(prompter.errors)", line: line)
@@ -73,24 +40,6 @@ final class ResetTests: ServerAppTestCase {
 		XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o700, line: line)
 
 		return url
-	}
-
-	private func identity(of name: String, in file: String) -> String? {
-		file.split(separator: "\n").first { $0.hasPrefix(name + ":") }?.split(separator: ":").first { $0.hasPrefix("id=") }.map(String.init)
-	}
-
-	private func query(_ statement: String, at path: String) throws -> String {
-		let process = Process()
-		let output = Pipe()
-
-		process.executableURL = URL(filePath: "/usr/bin/sqlite3")
-		process.arguments = ["file:\(path.replacing(" ", with: "%20"))?immutable=1", statement]
-		process.standardOutput = output
-		try process.run()
-		process.waitUntilExit()
-		XCTAssertEqual(process.terminationStatus, 0)
-
-		return String(decoding: output.fileHandleForReading.availableData, as: UTF8.self).trimmingCharacters(in: .newlines)
 	}
 
 	/// The administrator has lost the password and the privileges. The server runs meanwhile.
@@ -581,19 +530,6 @@ final class ResetTests: ServerAppTestCase {
 		XCTAssertThrowsError(try ServerReset(.server)) { XCTAssertEqual($0.localizedDescription, "The folder “\(volume.path)” is empty") }
 	}
 
-	private func hdiutil(_ arguments: String...) throws {
-		let process = Process()
-
-		process.executableURL = URL(filePath: "/usr/bin/hdiutil")
-		process.arguments = arguments + ["-quiet"]
-		try process.run()
-		process.waitUntilExit()
-
-		guard process.terminationStatus == 0 else {
-			throw WCErrorWithDescription("hdiutil \(arguments.joined(separator: " ")) failed", "")
-		}
-	}
-
 	/// A server that was switched off stays off, unless the system would have started it at a login since.
 	func testServerThatWasSwitchedOff() async throws {
 		let model = try await makeOldServer()
@@ -908,7 +844,7 @@ final class ResetTests: ServerAppTestCase {
 		try FileExchange.withLock(waits: false) {
 			let outcome = ServerReset.perform(.settings)
 
-			XCTAssertEqual(outcome.errors.map(\.localizedDescription), ["The server is being reset already"])
+			XCTAssertEqual(outcome.errors.map(\.localizedDescription), ["The files of the server are in use"])
 			XCTAssertTrue(outcome.replaced.isEmpty)
 			XCTAssertFalse(outcome.isStuck)
 		}

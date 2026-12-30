@@ -30,8 +30,6 @@ struct ServerReset {
 	static let administrator = "admin"
 	private static let guest = "guest"
 
-	private static let picturesMark = ".wired-pictures"
-
 	/// Where clients find the server, and where it finds its files.
 	private static let settingsOfPlaces = ["port", "address", "files", "certificate", "users", "groups", "news", "banlist", "database",
 		"picture folder", "pid", "status"]
@@ -141,7 +139,7 @@ struct ServerReset {
 			items += (ServerDatabase.suffixes + [".old"]).map { FileExchange.Item(path: database + $0) }
 
 			for item in [FileExchange.Item(path: pictures, isFolder: true, create: Self.createPictureFolder), FileExchange.Item(path: pictures + ".old", isFolder: true)]
-				where Files.exists((item.path as NSString).appendingPathComponent(Self.picturesMark)) {
+				where Files.exists((item.path as NSString).appendingPathComponent(ServerFiles.markOfPictures)) {
 				items.append(item)
 			}
 

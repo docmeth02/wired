@@ -209,6 +209,72 @@ class ServerAppTestCase: XCTestCase {
 		try await wait { model.progress == nil && model.status.isRunning }
 	}
 
+	/// What `session.py` finds.
+	struct Found: Decodable, Equatable {
+		var chat: [String]
+		var ownsChat: Bool
+		var boards: [String]
+		var boardsOfGuests: [String]
+	}
+
+	@discardableResult
+	func runSession(_ action: String, _ model: ServerModel, password: String = "secret", input: Pipe = Pipe(),
+		line: UInt = #line) async throws -> Data {
+		let environment = ProcessInfo.processInfo.environment
+		let process = Process()
+		let output = Pipe()
+
+		process.executableURL = URL(filePath: try XCTUnwrap(environment["PYTHON"], "run this with ctest"))
+		process.arguments = [try XCTUnwrap(environment["WIRED_SERVER_SOURCES"]) + "/Tests/session.py", model.config.port, password, action]
+		process.standardInput = input
+		process.standardOutput = output
+		try process.run()
+		try await wait { !process.isRunning }
+		XCTAssertEqual(process.terminationStatus, 0, line: line)
+
+		return output.fileHandleForReading.availableData
+	}
+
+	func look(_ model: ServerModel, password: String = "new password", line: UInt = #line) async throws -> Found {
+		try JSONDecoder().decode(Found.self, from: await runSession("look", model, password: password, line: line))
+	}
+
+	func stop(_ model: ServerModel) async throws {
+		model.startOrStop()
+		try await wait { model.progress == nil && !model.status.isRunning }
+	}
+
+	func identity(of name: String, in file: String) -> String? {
+		file.split(separator: "\n").first { $0.hasPrefix(name + ":") }?.split(separator: ":").first { $0.hasPrefix("id=") }.map(String.init)
+	}
+
+	func query(_ statement: String, at path: String) throws -> String {
+		let process = Process()
+		let output = Pipe()
+
+		process.executableURL = URL(filePath: "/usr/bin/sqlite3")
+		process.arguments = ["file:\(path.replacing(" ", with: "%20"))?immutable=1", statement]
+		process.standardOutput = output
+		try process.run()
+		process.waitUntilExit()
+		XCTAssertEqual(process.terminationStatus, 0)
+
+		return String(decoding: output.fileHandleForReading.availableData, as: UTF8.self).trimmingCharacters(in: .newlines)
+	}
+
+	func hdiutil(_ arguments: String...) throws {
+		let process = Process()
+
+		process.executableURL = URL(filePath: "/usr/bin/hdiutil")
+		process.arguments = arguments + ["-quiet"]
+		try process.run()
+		process.waitUntilExit()
+
+		guard process.terminationStatus == 0 else {
+			throw WCErrorWithDescription("hdiutil \(arguments.joined(separator: " ")) failed", "")
+		}
+	}
+
 	/// A port whose next one is free as well, below those that the system hands out by itself. Both are reserved until this
 	/// process ends, in the same way as `reserve_ports()` in harness.py does it.
 	func freePort() throws -> Int {

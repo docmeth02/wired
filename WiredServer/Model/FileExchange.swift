@@ -79,8 +79,8 @@ struct FileExchange {
 		defer { close(descriptor) }
 
 		guard descriptor >= 0, flock(descriptor, waits ? LOCK_EX : LOCK_EX | LOCK_NB) == 0 else {
-			throw WCErrorWithDescription(String(localized: "The server is being reset already"),
-				String(localized: "Another copy of Wired Classic Server does this. Try again in a moment."))
+			throw WCErrorWithDescription(String(localized: "The files of the server are in use"),
+				String(localized: "Another copy of Wired Classic Server resets, backs up or restores the server. Try again in a moment."))
 		}
 
 		return try body()
@@ -194,12 +194,16 @@ struct FileExchange {
 		return newFolder
 	}
 
-	static func createFolder(_ stage: Stage = .unfinished) throws -> URL {
-		let parent = parentFolder
-		let name = Date.now.formatted(Date.VerbatimFormatStyle(
+	/// The current date in the names of files and folders.
+	static func dateName() -> String {
+		Date.now.formatted(Date.VerbatimFormatStyle(
 			format: "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)",
 			timeZone: .current, calendar: Calendar(identifier: .gregorian)))
-		let folder = URL(filePath: Files.freePath(parent.appending(path: name).path) + stage.rawValue, directoryHint: .isDirectory)
+	}
+
+	static func createFolder(_ stage: Stage = .unfinished) throws -> URL {
+		let parent = parentFolder
+		let folder = URL(filePath: Files.freePath(parent.appending(path: dateName()).path) + stage.rawValue, directoryHint: .isDirectory)
 		let attributes = [FileAttributeKey.posixPermissions: 0o700]
 
 		try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true, attributes: attributes)

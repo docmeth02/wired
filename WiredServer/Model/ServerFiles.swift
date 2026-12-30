@@ -5,8 +5,13 @@ import WiredServerModel
 struct ServerFiles {
 	static let configFile = "etc/wired.conf"
 
+	/// A file in the folder for pictures by which the server knows it again.
+	static let markOfPictures = ".wired-pictures"
+	/// The same in the folder for public pictures among the shared files.
+	static let markOfAttachments = ".wired/attachments"
+
 	/// The settings that are the path of a file or folder.
-	private static let settingsOfPaths = ["files", "certificate", "users", "groups", "news", "banlist", "database", "picture folder", "pid",
+	static let settingsOfPaths = ["files", "certificate", "users", "groups", "news", "banlist", "database", "picture folder", "pid",
 		"status"]
 
 	/// Those in the file, or without one those of a new server.
@@ -18,6 +23,28 @@ struct ServerFiles {
 		config = try Self.read(WCExpandWiredPath(Self.configFile)) { try WCConfig(contentsOfFile: $0) }
 			?? WCConfig(contentsOfFile: WCInstaller.path(ofDefault: Self.configFile))
 		paths = Dictionary(uniqueKeysWithValues: Self.settingsOfPaths.map { [config] in ($0, Files.resolved(config.path(forKey: $0))) })
+	}
+
+	/// What such a file says, or `nil` if there is none.
+	static func mark(at path: String) -> String? {
+		(try? String(contentsOfFile: path, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+	}
+
+	/// `nil` if the setting is empty.
+	func path(ofSetting key: String) -> String? {
+		config.string(forKey: key).isEmpty ? nil : Files.resolved(config.path(forKey: key))
+	}
+
+	/// Where the server has its file for this, or `nil` if the settings name none.
+	func path(of role: Backup.Role) -> String? {
+		switch role {
+		case .settings: Files.resolved(WCExpandWiredPath(Self.configFile))
+		case .banner: path(ofSetting: "banner")
+		case .originalNews: paths["news"].map { $0 + ".original" }
+		case .newsAuthors: paths["news"].map { $0 + ".authors" }
+		case .pictures: paths["picture folder"]
+		default: paths[role.rawValue]
+		}
 	}
 
 	/// The server takes them in any encoding, the model only in UTF-8. `nil` if there is no file.
@@ -52,6 +79,15 @@ struct ServerFiles {
 		let lines = (try? read(path) { try WCTextFile(contentsOfFile: $0) })??.lines() as? [String] ?? []
 
 		return lines.count { !$0.hasPrefix("#") && !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+	}
+
+	/// Those of a backup, whose files have other places.
+	static func counts(users: String, groups: String, banlist: String, database: String) -> Backup.Counts {
+		let counts = ServerDatabase.counts(at: database), hasDatabase = Files.exists(database)
+
+		return Backup.Counts(accounts: countAccounts(at: users, type: WCAccountUser), groups: countAccounts(at: groups, type: WCAccountGroup),
+			bans: counts.bans.map { $0 + countBans(at: banlist) }, boards: hasDatabase ? counts.boards : nil, posts: hasDatabase ? counts.posts : nil,
+			pictures: hasDatabase ? counts.pictures : nil)
 	}
 
 	/// A server that somebody has started in Terminal would go on with the old files.
