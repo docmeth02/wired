@@ -10,7 +10,7 @@ Wired Classic Server can write your whole server into one file and restore it fr
 | Chat, boards, news, profiles, bans and everything else in the database | What a reset or a restore has replaced (`Replaced Files`) |
 | Pictures | The index of the files, which the server makes again |
 | Certificate with its private key, and the banner | What the server has put aside itself: `database.old` and `pictures.old` |
-| The shared files, if you want | Links and aliases among the shared files, and files that you can't read. The app tells you how many. Files that begin with `._` are not counted: they have the attributes of others, which come with these |
+| The shared files, if you want | Links and aliases among the shared files, files that you can't read, and files whose names begin with `._`. The app tells you how many. Some volumes keep the attributes of a file in a second one with such a name: these are not counted, as they come with their file |
 
 **Keep it in a safe place.** It has the password hashes of all accounts and the private key of the server, and it isn't encrypted. That is why the app doesn't write one into the folder that you share.
 
@@ -23,7 +23,7 @@ The app makes no backup that lacks something without saying so:
 | A folder is missing or empty | Connect its volume, or correct its path in `etc/wired.conf` |
 | The shared folder is empty | If it really has no files yet, put one into it, or make the backup without the shared files. An empty folder on another volume that is connected is no problem |
 | The pictures belong to another server | `picture folder` in `etc/wired.conf` leads to the wrong folder |
-| `.wired` or `.wired/type` can't be backed up | It says that a folder is a drop box, for example, and is a link, or you can't read it. Put the file or folder itself there |
+| `.wired` or `.wired/type` can't be backed up | It says that a folder is a drop box, for example, and is a link, or you can't read it. Put the file or folder itself there, or correct its permissions |
 | A line in `wired.conf` has a control character | Remove it with a text editor. Such settings can't be restored |
 
 ## Restoring

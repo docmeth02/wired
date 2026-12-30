@@ -46,6 +46,45 @@ enum Files {
 		name.hasPrefix("._")
 	}
 
+	/// Whether the volume has attributes. On others, the system keeps those of a file in a second one.
+	static func hasAttributes(_ path: String) -> Bool {
+		struct Answer {
+			var length: UInt32 = 0
+			var capabilities = vol_capabilities_attr_t()
+		}
+
+		var request = attrlist(), answer = Answer()
+
+		request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+		request.volattr = attrgroup_t(ATTR_VOL_INFO) | attrgroup_t(ATTR_VOL_CAPABILITIES)
+
+		return getattrlist(path, &request, &answer, MemoryLayout<Answer>.size, 0) == 0
+			&& answer.capabilities.capabilities.1 & UInt32(VOL_CAP_INT_EXTENDED_ATTR) != 0
+	}
+
+	/// All names in a folder. FileManager doesn't tell those that belong to attributes, whatever the volume is.
+	static func names(in folder: String) throws -> [String] {
+		guard let directory = opendir(folder) else { throw FileError.unreadable(folder, errno) }
+
+		defer { closedir(directory) }
+
+		var names: [String] = []
+
+		errno = 0
+
+		while let entry = readdir(directory) {
+			let name = withUnsafeBytes(of: &entry.pointee.d_name) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+
+			if name != ".", name != ".." { names.append(name) }
+
+			errno = 0
+		}
+
+		guard errno == 0 else { throw FileError.unreadable(folder, errno) }
+
+		return names
+	}
+
 	/// This path, with a number if there is something already.
 	static func freePath(_ path: String) -> String {
 		var freePath = path

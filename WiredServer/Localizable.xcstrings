@@ -11747,31 +11747,31 @@
         }
       }
     },
-    "It says what type the folder has, and without it, everybody could see what is in a drop box after a restore. If it is a link, put what it leads to in its place. Then try again, or make the backup without the shared files." : {
+    "It says what type the folder has, and without it, everybody could see what is in a drop box after a restore. If it is a link, put what it leads to in its place. Otherwise, check whether you have permission to read it. Then try again, or make the backup without the shared files." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Darin steht, welchen Typ der Ordner hat. Ohne diese Angabe könnten nach dem Wiederherstellen alle sehen, was in einem Briefkasten liegt. Wenn es ein Verweis ist, ersetzen Sie ihn durch das, worauf er verweist. Versuchen Sie es dann erneut oder erstellen Sie das Backup ohne die freigegebenen Dateien."
+            "value" : "Darin steht, welchen Typ der Ordner hat. Ohne diese Angabe könnten nach dem Wiederherstellen alle sehen, was in einem Briefkasten liegt. Wenn es ein Verweis ist, ersetzen Sie ihn durch das, worauf er verweist. Prüfen Sie sonst, ob Sie es lesen dürfen. Versuchen Sie es dann erneut oder erstellen Sie das Backup ohne die freigegebenen Dateien."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le type du dossier y est indiqué. Sans lui, tout le monde pourrait voir le contenu d’une boîte de dépôt après une restauration. S’il s’agit d’un lien, remplacez-le par ce vers quoi il mène. Réessayez ensuite, ou créez la sauvegarde sans les fichiers partagés."
+            "value" : "Le type du dossier y est indiqué. Sans lui, tout le monde pourrait voir le contenu d’une boîte de dépôt après une restauration. S’il s’agit d’un lien, remplacez-le par ce vers quoi il mène. Sinon, vérifiez que vous avez le droit de le lire. Réessayez ensuite, ou créez la sauvegarde sans les fichiers partagés."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Indica il tipo della cartella. Senza, dopo un ripristino tutti potrebbero vedere il contenuto di una drop box. Se è un collegamento, sostituiscilo con ciò a cui porta. Poi riprova, oppure crea il backup senza i file condivisi."
+            "value" : "Indica il tipo della cartella. Senza, dopo un ripristino tutti potrebbero vedere il contenuto di una drop box. Se è un collegamento, sostituiscilo con ciò a cui porta. Altrimenti verifica di avere il permesso di leggerlo. Poi riprova, oppure crea il backup senza i file condivisi."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "フォルダの種類を示すものです。これがないと、復元後にドロップボックスの中身が誰にでも見えてしまいます。リンクの場合は、リンク先のものに置き換えてください。その後もう一度試すか、共有ファイルなしでバックアップを作成してください。"
+            "value" : "フォルダの種類を示すものです。これがないと、復元後にドロップボックスの中身が誰にでも見えてしまいます。リンクの場合は、リンク先のものに置き換えてください。リンクでない場合は、読み込む権限があるか確認してください。その後もう一度試すか、共有ファイルなしでバックアップを作成してください。"
           }
         }
       }
@@ -11921,31 +11921,31 @@
         }
       }
     },
-    "Shared files that are not in it, because they are links or aliases or can’t be read: %@" : {
+    "Shared files that are not in it, because they are links or aliases, can’t be read or have names that begin with “._”: %@" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Freigegebene Dateien, die fehlen, weil sie Verweise oder Aliasse sind oder nicht gelesen werden können: %@"
+            "value" : "Freigegebene Dateien, die fehlen, weil sie Verweise oder Aliasse sind, nicht gelesen werden können oder ihr Name mit „._“ beginnt: %@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fichiers partagés absents, car ce sont des liens ou des alias, ou ils sont illisibles : %@"
+            "value" : "Fichiers partagés absents, car ce sont des liens ou des alias, ils sont illisibles ou leur nom commence par « ._ » : %@"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "File condivisi non inclusi perché sono collegamenti o alias o non sono leggibili: %@"
+            "value" : "File condivisi non inclusi perché sono collegamenti o alias, non sono leggibili o il loro nome inizia con “._”: %@"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "リンクまたはエイリアスであるか読み込めないために含まれていない共有ファイル: %@"
+            "value" : "リンクまたはエイリアスである、読み込めない、または名前が“._”で始まるために含まれていない共有ファイル: %@"
           }
         }
       }

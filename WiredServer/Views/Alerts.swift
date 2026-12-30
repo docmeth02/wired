@@ -183,7 +183,7 @@ final class AlertPrompter: Prompter {
 	}
 
 	static func backupNotice(_ outcome: ServerBackup.Outcome) -> NSAlert {
-		let leftOut = String(localized: "Shared files that are not in it, because they are links or aliases or can’t be read: \(outcome.leftOut.formatted())")
+		let leftOut = String(localized: "Shared files that are not in it, because they are links or aliases, can’t be read or have names that begin with “._”: \(outcome.leftOut.formatted())")
 
 		return notice(String(localized: "The backup is finished"), ([paths(of: [outcome.url])] + (outcome.leftOut > 0 ? [leftOut] : [])
 			+ [String(localized: "Keep it in a safe place: it has the password hashes of all accounts and the private key of the server.")])

@@ -5,7 +5,8 @@ import WiredServerModel
 struct SharedFiles {
 	/// Everything in it by its path in there, a folder before what is in it.
 	private(set) var entries: [(path: String, size: UInt64?)] = []
-	/// Links and aliases, which could lead to anything, and what this user can't read, so the server can't share it either.
+	/// Links and aliases, which could lead to anything, what this user can't read, so the server can't share it either, and files
+	/// with names that belong to the attributes of others on some volumes.
 	private(set) var leftOut = 0
 
 	/// In bytes.
@@ -15,19 +16,18 @@ struct SharedFiles {
 
 	/// The path must be a real one. The data folder may be in it if somebody shares the home folder, and is not a part of it.
 	init(in folder: String, isCancelled: () -> Bool = { false }) throws {
-		let dataPath = Files.resolved(WCDataPath())
+		let dataPath = Files.resolved(WCDataPath()), hasAttributes = Files.hasAttributes(folder)
 		var folders = [""]
 
 		while let parent = folders.popLast() {
 			let names: [String]
 
 			do {
-				// The copy of a file has its attributes, also from a volume that keeps them in a file of their own.
-				names = try FileManager.default.contentsOfDirectory(atPath: folder + "/" + parent).filter { !Files.isAttributes($0) }
+				names = try Files.names(in: folder + "/" + parent)
 			} catch {
 				if parent.isEmpty { throw error }
 
-				try leaveOut(folder + "/" + parent)
+				leftOut += try Self.countLeftOut(folder + "/" + parent)
 
 				continue
 			}
@@ -35,6 +35,8 @@ struct SharedFiles {
 			if !parent.isEmpty {
 				entries.append((parent, nil))
 			}
+
+			let others = hasAttributes ? [] : Set(names)
 
 			for name in names {
 				let path = parent.isEmpty ? name : parent + "/" + name
@@ -45,20 +47,29 @@ struct SharedFiles {
 				// The server may have deleted or renamed it meanwhile.
 				guard lstat(folder + "/" + path, &information) == 0 else { continue }
 
+				if Files.isAttributes(name) {
+					// The copy of the other file has them already.
+					if !others.contains(String(name.dropFirst(2))) { leftOut += 1 }
+
+					continue
+				}
+
 				switch information.st_mode & S_IFMT {
 				case S_IFREG where access(folder + "/" + path, R_OK) == 0 && !Files.isAlias(folder + "/" + path): entries.append((path, UInt64(information.st_size)))
 				case S_IFDIR where !Files.isSame(folder + "/" + path, dataPath): folders.append(path)
 				case S_IFDIR: break
-				default: try leaveOut(folder + "/" + path)
+				default: leftOut += try Self.countLeftOut(folder + "/" + path)
 				}
 			}
 		}
 	}
 
-	private mutating func leaveOut(_ path: String) throws {
-		if Self.protects(path), Files.exists(path) { throw Self.missingProtection(path) }
+	/// 1 for a file or folder that is not in the backup. Without the type of a folder that has one, there is no backup.
+	static func countLeftOut(_ path: String) throws -> Int {
+		guard protects(path), Files.exists(path) else { return 1 }
 
-		leftOut += 1
+		throw WCErrorWithDescription(String(localized: "“\(path)” can’t be backed up"),
+			String(localized: "It says what type the folder has, and without it, everybody could see what is in a drop box after a restore. If it is a link, put what it leads to in its place. Otherwise, check whether you have permission to read it. Then try again, or make the backup without the shared files."))
 	}
 
 	/// Whether it says what type a folder has, such as that of a drop box, or is what this is in.
@@ -66,10 +77,5 @@ struct SharedFiles {
 		let path = path.lowercased()
 
 		return path.hasSuffix("/.wired") || path.hasSuffix("/.wired/type")
-	}
-
-	static func missingProtection(_ path: String) -> any Error {
-		WCErrorWithDescription(String(localized: "“\(path)” can’t be backed up"),
-			String(localized: "It says what type the folder has, and without it, everybody could see what is in a drop box after a restore. If it is a link, put what it leads to in its place. Then try again, or make the backup without the shared files."))
 	}
 }
