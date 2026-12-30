@@ -87,9 +87,9 @@ static wi_string_t * wd_newfiles_path(wi_string_t *path) {
 
 
 
-/* Of a path in the record. Returns false unless it is a file. */
+/* Of a path in the record, which can be from somebody else. Returns false unless it is a file. */
 static wi_boolean_t wd_newfiles_stat(wi_string_t *path, wi_fs_stat_t *sb) {
-	path = wi_string_by_resolving_aliases_in_path(wi_string_with_format(WI_STR("%@%@"), wd_settings->files, path));
+	path = wi_string_by_resolving_aliases_in_path(wi_string_with_format(WI_STR("%@%@"), wd_settings->files, wd_files_canonical_path(path)));
 	
 	return (wi_fs_stat_path(path, sb) && S_ISREG(sb->mode));
 }

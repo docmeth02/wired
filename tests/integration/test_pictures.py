@@ -821,6 +821,26 @@ class AttachmentsTest(PicturesTestCase):
         server.wait_log("was not created by this server")
         self.assertEqual([], os.listdir(server.file("Attachments")))
 
+    def test_paths_that_lead_elsewhere(self):
+        """The database can be from somebody else. Files that this server has not created are neither deleted nor replaced."""
+        server = self.start_pictures()
+        member = self.pictures(server)
+        paths = ("Attachments/../../precious.txt", "Attachments/../readme.txt", "../precious.txt", "Attachments/\0/../../precious.txt")
+        for _ in paths:
+            self.show(member, self.attach(server, member))
+        member.sync()
+        server.stop()
+        server.write("precious.txt", "precious")
+        numbers = [number for number, in self.query(server, "SELECT number FROM pictures ORDER BY number")]
+        self.assertEqual(len(paths), len(numbers))
+        for number, path in zip(numbers, paths):
+            self.query(server, "UPDATE pictures SET file = ?, deleted = 1 WHERE number = ?", path, number)
+        server.start()
+        self.reload(server)
+        wait_until(lambda: not self.query(server, "SELECT number FROM pictures WHERE stored"), message="the pictures are still there")
+        self.assertEqual("precious", server.read("precious.txt"))
+        self.assertTrue(os.path.exists(server.file("readme.txt")))
+
     def test_names(self):
         server = self.start_pictures()
         member = self.pictures(server)

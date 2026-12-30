@@ -12,7 +12,7 @@ struct SharedFolders {
 	init(server: ServerFiles, standard: WCConfig) {
 		currentPath = server.paths["files"]!
 		reservedPaths = ServerFiles.settingsOfPaths.filter { $0 != "files" }.flatMap { [Files.resolved(standard.path(forKey: $0)), server.paths[$0]!] }
-			+ ["etc", FileExchange.folderName].map { [dataPath] in dataPath + "/" + $0 }
+			+ ["index", "banner"].compactMap(server.path(ofSetting:)) + [Files.resolved(WCExpandWiredPath("etc"))] + ServerFiles.otherPaths
 	}
 
 	/// The one of the settings if it can be used here, or the present one. Files of a backup only go to one that is free, or to a
@@ -46,16 +46,30 @@ struct SharedFolders {
 	/// The settings could name any folder. Those of the server itself, of the system and of programs must not be shared, and the
 	/// system would run what lies in some of them.
 	private func isForDocuments(_ path: String) -> Bool {
-		if Files.isInside(dataPath, path) { return false }
+		if Files.isInside(dataPath, path) || reservedPaths.contains(where: { Self.belongs(path, to: $0) }) { return false }
 
-		let lowercasedPath = path.lowercased() + "/"
+		if path.hasPrefix(dataPath + "/") { return !Self.isHidden(path.dropFirst(dataPath.count)) }
 
-		if reservedPaths.map({ $0.lowercased() + "/" }).contains(where: { $0.hasPrefix(lowercasedPath) || lowercasedPath.hasPrefix($0) }) { return false }
+		return [Files.resolved(NSHomeDirectory()), "/Users/Shared", "/Volumes"].contains { folder in
+			let names = path.dropFirst(folder.count)
 
-		return path.hasPrefix(dataPath + "/") || [Files.resolved(NSHomeDirectory()), "/Users/Shared", "/Volumes"].contains { folder in
-			path.hasPrefix(folder + "/")
-				&& !path.dropFirst(folder.count + 1).split(separator: "/").contains { $0.hasPrefix(".") || $0.lowercased() == "library" }
+			return path.hasPrefix(folder + "/") && !Self.isHidden(names) && !names.split(separator: "/").contains { $0.lowercased() == "library" }
 		}
+	}
+
+	private static func isHidden(_ path: Substring) -> Bool {
+		path.split(separator: "/").contains { $0.hasPrefix(".") }
+	}
+
+	/// Whether it is this file or folder of the server, or in it, or around it, or something that was put aside beside it, whose name
+	/// begins with the same: "pictures.old" or "pictures 2027-01-04 20.15.00.unused". Some letters are the same for the volume.
+	private static func belongs(_ path: String, to reservedPath: String) -> Bool {
+		if Files.isInside(path, reservedPath) || Files.isInside(reservedPath, path) { return true }
+
+		let path = path.folding(options: .caseInsensitive, locale: nil), reservedPath = reservedPath.folding(options: .caseInsensitive, locale: nil)
+
+		return reservedPath.hasPrefix(path + "/")
+			|| path.hasPrefix(reservedPath) && path.dropFirst(reservedPath.count).prefixMatch(of: /$|[\/.\-]| \d/) != nil
 	}
 
 	private static func isFolder(_ path: String) -> Bool {

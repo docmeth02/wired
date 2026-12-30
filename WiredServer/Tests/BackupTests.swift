@@ -89,6 +89,16 @@ final class BackupTests: ServerAppTestCase {
 
 		let input = Pipe()
 		let session = Task { try await self.runSession("write", model, input: input) }
+		let counts = await Task { try await countsInBackups() }.result
+
+		// Also if a backup has failed: the session would go on in the next test.
+		try input.fileHandleForWriting.close()
+		_ = try await session.value
+		XCTAssertEqual(try counts.get(), try counts.get().sorted())
+	}
+
+	/// How many numbers are in each backup that is made meanwhile.
+	private func countsInBackups() async throws -> [Int] {
 		var counts: [Int] = []
 
 		while counts.count < 5 || Set(counts).count < 3 {
@@ -105,12 +115,14 @@ final class BackupTests: ServerAppTestCase {
 			XCTAssertEqual(texts, Array(1...max(texts.count, 1)).prefix(texts.count).map(String.init))
 			counts.append(texts.count)
 
-			if counts.count > 100 { return XCTFail("nobody writes: \(counts)") }
+			if counts.count > 100 {
+				XCTFail("nobody writes: \(counts)")
+
+				break
+			}
 		}
 
-		XCTAssertEqual(counts, counts.sorted())
-		try input.fileHandleForWriting.close()
-		_ = try await session.value
+		return counts
 	}
 
 	/// They keep their dates and permissions, and links don't lead to anything else.
@@ -167,6 +179,129 @@ final class BackupTests: ServerAppTestCase {
 		XCTAssertTrue(listed.contains { $0.path == "files/Music/Empty" && $0.size == nil && $0.sha256 == nil })
 		// Nothing in it can be locked, or a backup could not be deleted.
 		XCTAssertNoThrow(try FileManager.default.removeItem(at: outcome.url))
+	}
+
+	/// The server follows them like links, but a copy of one is a file. On some volumes, a file has a second one with its attributes.
+	func testAliases() async throws {
+		_ = try await openModel()
+
+		let files = URL(filePath: path("files")), secret = folder.appending(path: "Secret")
+
+		try Data("secret".utf8).write(to: secret)
+		try URL.writeBookmarkData(secret.bookmarkData(options: .suitableForBookmarkFile), to: files.appending(path: "Alias"))
+		XCTAssertTrue(Files.isAlias(files.path + "/Alias"))
+
+		for name in ["Text.txt", "._Text.txt"] {
+			try Data("text".utf8).write(to: files.appending(path: name))
+		}
+
+		let outcome = try backUp(includesFiles: true)
+
+		XCTAssertEqual(outcome.leftOut, 1)
+		XCTAssertEqual(try names(in: outcome.url.appending(path: "files")), ["Drop Box", "Text.txt", "Uploads"])
+	}
+
+	/// Without it, everybody would see what is in the drop box of the restored server.
+	func testTypesOfFolders() async throws {
+		_ = try await openModel()
+
+		let folder = path("files/Drop Box/.wired"), other = self.folder.appending(path: "Other").path, files = FileManager.default
+
+		func expectRefusal(_ path: String, line: UInt = #line) throws {
+			XCTAssertThrowsError(try backUp(includesFiles: true), line: line) {
+				XCTAssertEqual($0.localizedDescription, "“\(try! Files.realPath(self.path("files")))/Drop Box/\(path)” can’t be backed up", line: line)
+			}
+			XCTAssertEqual(try names(in: backups), [], line: line)
+		}
+
+		try files.moveItem(atPath: folder + "/type", toPath: other)
+		try files.createSymbolicLink(atPath: folder + "/type", withDestinationPath: other)
+		try expectRefusal(".wired/type")
+		try files.removeItem(atPath: folder + "/type")
+		try files.moveItem(atPath: other, toPath: folder + "/type")
+		XCTAssertEqual(chmod(folder + "/type", 0), 0)
+		try expectRefusal(".wired/type")
+		XCTAssertEqual(chmod(folder + "/type", 0o600), 0)
+		XCTAssertEqual(chmod(folder, 0), 0)
+		try expectRefusal(".wired")
+		XCTAssertEqual(chmod(folder, 0o700), 0)
+		try files.moveItem(atPath: folder, toPath: other)
+		try files.createSymbolicLink(atPath: folder, withDestinationPath: other)
+		try expectRefusal(".wired")
+		XCTAssertNoThrow(try backUp())
+	}
+
+	/// A backup without them must not look complete. A server that has none doesn't need the folder.
+	func testMissingPictures() async throws {
+		let model = try await openModel()
+
+		try await start(model)
+		try await stop(model)
+
+		let pictures = path("pictures"), other = folder.appending(path: "Other").path, files = FileManager.default
+
+		try files.moveItem(atPath: pictures, toPath: other)
+		XCTAssertFalse(try names(in: backUp("Without").url).contains("pictures"))
+		try files.moveItem(atPath: other, toPath: pictures)
+		try await start(model)
+		try await runSession("fill", model)
+		try await stop(model)
+		try files.moveItem(atPath: pictures, toPath: other)
+
+		let config = try WCConfig(contentsOfFile: path("etc/wired.conf")), volume = folder.appending(path: "Volume").path
+
+		XCTAssertThrowsError(try backUp()) { XCTAssertEqual($0.localizedDescription, "The folder “\(Files.resolved(pictures))” is missing") }
+		config.setString(volume + "/pictures", forKey: "picture folder")
+		try config.save()
+		XCTAssertThrowsError(try backUp()) { XCTAssertEqual($0.localizedDescription, "The folder “\(volume)” is missing") }
+		try files.createDirectory(atPath: volume, withIntermediateDirectories: true)
+		XCTAssertThrowsError(try backUp()) { XCTAssertEqual($0.localizedDescription, "The folder “\(volume)” is empty") }
+		config.setString(other, forKey: "picture folder")
+		try config.save()
+		XCTAssertEqual(chmod(other, 0), 0)
+		XCTAssertThrowsError(try backUp()) { XCTAssertEqual($0.localizedDescription, "Could not read “\(Files.resolved(other))”") }
+		XCTAssertEqual(chmod(other, 0o700), 0)
+		XCTAssertEqual(try names(in: backUp().url.appending(path: "pictures")).count, 2)
+		try Data("another".utf8).write(to: URL(filePath: other + "/.wired-pictures"))
+		XCTAssertThrowsError(try backUp()) { XCTAssertEqual($0.localizedDescription, "The pictures in “\(Files.resolved(other))” belong to another server") }
+		XCTAssertEqual(try names(in: backups), ["Test.wiredbackup", "Without.wiredbackup"])
+	}
+
+	/// Whatever a file of the server is called, and whatever is in it, the backup can be read again.
+	func testUnusualNames() async throws {
+		_ = try await openModel()
+
+		let config = try WCConfig(contentsOfFile: path("etc/wired.conf"))
+
+		for (index, name) in ["banner.png-old", "banner.", "banner.p ng", "banner", "Bänner.é", "banner.png"].enumerated() {
+			try Data("banner".utf8).write(to: URL(filePath: path(name)))
+			config.setString(name, forKey: "banner")
+			try config.save()
+
+			let url = try backUp("\(index)").url
+
+			XCTAssertEqual(try list(of: url).files.first { $0.role == .banner }?.path, name == "banner.png" ? "banner.png" : "banner", name)
+			XCTAssertNoThrow(try BackupReader(url), name)
+		}
+
+		try Data("text".utf8).write(to: URL(filePath: path("files/a\u{1}\u{7F}\u{85}%")))
+		XCTAssertNoThrow(try BackupReader(backUp(includesFiles: true).url))
+	}
+
+	/// A restore would refuse it.
+	func testControlCharactersInSettings() async throws {
+		_ = try await openModel()
+
+		let settings = read("etc/wired.conf")
+
+		try write(settings + "# \u{1}\nurl = a\u{1}b\n", to: "etc/wired.conf")
+		XCTAssertThrowsError(try backUp()) {
+			let number = settings.split(separator: "\n", omittingEmptySubsequences: false).count + 1
+
+			XCTAssertEqual($0.localizedDescription, "Line \(number) of “\(try! Files.realPath(self.path("etc/wired.conf")))” has a control character")
+		}
+		try write(settings + "# \u{1}\n", to: "etc/wired.conf")
+		XCTAssertNoThrow(try BackupSettings(Data(contentsOf: backUp().url.appending(path: "wired.conf"))))
 	}
 
 	/// Somebody may share the home folder. The backup has everything in it only once, and no password lies among the files.
@@ -283,6 +418,9 @@ final class BackupTests: ServerAppTestCase {
 		try config.save()
 		XCTAssertThrowsError(try backUp(includesFiles: true)) { XCTAssertEqual($0.localizedDescription, "The folder “\(volume.path)” is empty") }
 		XCTAssertNoThrow(try backUp())
+		// The user can say that it is the right one.
+		try Data().write(to: volume.appending(path: "Text.txt"))
+		XCTAssertNoThrow(try backUp(includesFiles: true))
 		config.setString("files", forKey: "files")
 		try config.save()
 		XCTAssertEqual(chmod(path("groups"), 0), 0)
@@ -332,6 +470,17 @@ final class BackupTests: ServerAppTestCase {
 			XCTAssertEqual(try String(contentsOf: url.appending(path: "files/Text.txt"), encoding: .utf8), "text")
 			XCTAssertEqual(try names(in: volume).filter { !$0.hasPrefix(".") }, ["Test.wiredbackup"])
 		}
+
+		// The files of a server can be on it as well, which has none yet.
+		let config = try WCConfig(contentsOfFile: path("etc/wired.conf")), shared = volume.appending(path: "Shared")
+
+		try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: false)
+		config.setString(shared.path, forKey: "files")
+		try config.save()
+		XCTAssertEqual(try ServerBackup(url: backups.appending(path: "Empty.wiredbackup"), includesFiles: true, progress: Progress()).write().leftOut, 0)
+		XCTAssertEqual(try names(in: backups.appending(path: "Empty.wiredbackup/files")), [])
+		config.setString("files", forKey: "files")
+		try config.save()
 
 		let before = try contents(of: volume.path + "/Test.wiredbackup")
 

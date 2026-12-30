@@ -36,6 +36,9 @@
 }
 
 
++ (NSString *)keyOfLine:(NSString *)line;
++ (NSString *)valueOfLine:(NSString *)line;
+
 - (NSArray *)keys;
 - (NSString *)stringForKey:(NSString *)key;
 - (NSArray *)arrayForKey:(NSString *)key;

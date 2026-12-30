@@ -47,6 +47,9 @@
 /* fails while others use the database, and brings all of it into one file */
 #define WD_STORE_CLAIM				"PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = DELETE"
 
+/* milliseconds, for which a server that starts, ends or checks its log can lock the database, also if the computer is busy */
+#define WD_STORE_FILE_BUSY_TIMEOUT	10000
+
 
 static wi_string_t *				wd_store_copy_file(wi_string_t *, wi_string_t *);
 static wi_boolean_t					wd_store_write_copy(wi_string_t *, wi_string_t *);
@@ -292,7 +295,7 @@ static wi_boolean_t wd_store_connect_to_file(wi_string_t *path) {
 	if(sqlite3_open_v2(wi_string_cstring(path), &wd_store_database, SQLITE_OPEN_READWRITE, NULL) != SQLITE_OK)
 		return false;
 	
-	sqlite3_busy_timeout(wd_store_database, WD_STORE_BUSY_TIMEOUT);
+	sqlite3_busy_timeout(wd_store_database, WD_STORE_FILE_BUSY_TIMEOUT);
 	
 	/* that of macOS leaves the log and its index there otherwise */
 	sqlite3_file_control(wd_store_database, "main", SQLITE_FCNTL_PERSIST_WAL, &persistent);
@@ -305,6 +308,9 @@ static wi_boolean_t wd_store_connect_to_file(wi_string_t *path) {
 /* Nobody else can use the open file until it is closed. Every server that has opened it keeps a lock. One that is so damaged
    that no server could open it is nobody's. */
 static wi_boolean_t wd_store_claim_file(wi_string_t *path) {
+	/* a server keeps it as long as it runs */
+	sqlite3_busy_timeout(wd_store_database, WD_STORE_BUSY_TIMEOUT);
+	
 	if((sqlite3_exec(wd_store_database, WD_STORE_CLAIM, NULL, NULL, NULL) & 0xff) != SQLITE_BUSY)
 		return true;
 	

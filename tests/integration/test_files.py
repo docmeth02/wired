@@ -8,7 +8,7 @@ import unittest
 
 import client
 from client import file_checksum
-from harness import DROPBOX, FILE, FOLDER, UPLOADS, DaemonTestCase
+from harness import DROPBOX, FILE, FOLDER, UPLOADS, DaemonTestCase, account_line, group_fields
 
 UNICODE = "Grüße 你好 \U0001f600.txt"
 
@@ -260,6 +260,28 @@ class FilesTest(DaemonTestCase):
             self.assert_error(520, limited, "STAT", path)
         self.assertEqual([], limited.exchange("FOLDER", "/new"))
         self.assertTrue(os.path.isdir(server.file("folder", "new")))
+
+    def test_account_folder_outside(self):
+        """Nobody can give an account such a folder, but the files can be from somebody else."""
+        for folder, expected in (("..", "/readme.txt"), ("../outside", None), ("/../../outside", None), ("folder/../../outside", None),
+                                 ("..\0/outside", "/readme.txt"), ("folder\0/x", "/inner.txt"), ("deep/../folder/.", "/inner.txt")):
+            for is_group in (False, True):
+                with self.subTest(folder, group=is_group):
+                    group = group_fields("group", **ALL_FILES)[:24] + [folder]
+                    server = self.start_server(files={"outside/precious.txt": "precious", "groups": account_line(group)},
+                                               limited=dict(ALL_FILES, **({"group": "group"} if is_group else {"files": folder})))
+                    limited = self.login(server, "limited")
+                    if expected:
+                        paths = list(limited.list("/", recursive=True)[0])
+                        self.assertIn(expected, paths)
+                        self.assertFalse([path for path in paths if "precious" in path], paths)
+                        self.assertEqual({}, limited.search("precious"))
+                    else:
+                        self.assert_error(520, limited, "LIST", "/")
+                    limited.exchange("FOLDER", "/new")
+                    self.assertFalse(os.path.exists(server.path("new")))
+                    self.assertFalse(os.path.exists(server.path("outside", "new")))
+                    self.assert_error(520, limited, "GET", "/precious.txt", 0)
 
 
 class SymlinkTest(DaemonTestCase):

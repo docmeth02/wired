@@ -89,6 +89,7 @@ typedef struct _wd_accounts_power	wd_accounts_power_t;
 static wd_account_t *				wd_accounts_read_account(wd_store_type_t, wi_string_t *);
 static wd_account_t *				wd_accounts_find_account(wd_store_type_t, wi_string_t *, wi_string_t *);
 static wd_account_t *				wd_accounts_account_with_line(wd_store_type_t, wi_string_t *);
+static wi_string_t *				wd_accounts_folder(wi_string_t *);
 static void							wd_accounts_merge_group(wd_account_t *, wd_account_t *);
 static wi_lock_t *					wd_accounts_file_lock(wd_store_type_t);
 static wi_boolean_t					wd_accounts_lock_file(wd_store_type_t, wi_string_t *, int *);
@@ -290,7 +291,25 @@ static wd_account_t * wd_accounts_account_with_line(wd_store_type_t type, wi_str
 	
 	wd_account_set_additional_fields(account, fields, wd_identities_known_fields(type));
 	
+	if(account->files) {
+		wi_autorelease(account->files);
+		account->files = wi_retain(wd_accounts_folder(account->files));
+	}
+	
 	return wi_autorelease(account);
+}
+
+
+
+/* The files can be from somebody else, and no client could give an account such a folder: ".." must not lead out of the
+   files that are shared, also if a zero hides it */
+static wi_string_t * wd_accounts_folder(wi_string_t *folder) {
+	wi_string_t		*path = wi_string_with_cstring(wi_string_cstring(folder));
+	
+	if(wi_array_contains_data(wi_string_components_separated_by_string(path, WI_STR("/")), WI_STR("..")))
+		return wd_files_canonical_path(path);
+	
+	return path;
 }
 
 

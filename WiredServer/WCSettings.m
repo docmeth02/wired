@@ -84,6 +84,12 @@ NSString * WCExpandWiredPath(NSString *path) {
 
 
 
++ (NSString *)path {
+	return WCExpandWiredPath(WCSettingsFile);
+}
+
+
+
 + (WCSettings *)settings {
 	static WCSettings	*settings;
 	
@@ -121,7 +127,7 @@ NSString * WCExpandWiredPath(NSString *path) {
 - (void)reload {
 	NSDictionary	*values;
 	
-	values = [NSDictionary dictionaryWithContentsOfFile:WCExpandWiredPath(WCSettingsFile)];
+	values = [NSDictionary dictionaryWithContentsOfFile:[WCSettings path]];
 	
 	[_values setDictionary:values ? values : [NSDictionary dictionary]];
 }
@@ -182,7 +188,7 @@ NSString * WCExpandWiredPath(NSString *path) {
 													 options:0
 													   error:error];
 	
-	if(![data writeToFile:WCExpandWiredPath(WCSettingsFile) options:NSDataWritingAtomic error:error])
+	if(![data writeToFile:[WCSettings path] options:NSDataWritingAtomic error:error])
 		return NO;
 	
 	[_values setDictionary:values];

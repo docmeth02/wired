@@ -5,7 +5,7 @@ import WiredServerModel
 struct ServerBackup: Sendable {
 	struct Outcome: Equatable, Sendable {
 		let url: URL
-		/// How many of the shared files are not in it: links, and what can't be read.
+		/// How many of the shared files are not in it: links, aliases, and what can't be read.
 		var leftOut = 0
 	}
 
@@ -78,7 +78,9 @@ struct ServerBackup: Sendable {
 		}
 	}
 
-	/// A backup that has this name stays until the new one is there.
+	/// A backup that has this name stays until the new one is there. On a volume that can't exchange both at once, there is a moment
+	/// in which nothing has the name: if the computer stops then, the old one is still there as "….old", and the new one, which is
+	/// complete, as "….incomplete".
 	private static func replace(_ path: String, with folder: String) throws {
 		if Files.exists(path) {
 			guard renamex_np(folder, path, UInt32(RENAME_SWAP)) == 0 else {
@@ -119,9 +121,8 @@ struct ServerBackup: Sendable {
 		let role: Backup.Role
 		/// Without links.
 		let path: String
-		var suffix = ""
-
-		var name: String { role.name + suffix }
+		/// In the backup.
+		let name: String
 	}
 
 	private static func size(of path: String) -> UInt64 {
@@ -136,6 +137,10 @@ struct ServerBackup: Sendable {
 			guard let path = server.path(of: role) else { return nil }
 
 			guard FileManager.default.fileExists(atPath: path) else {
+				var information = stat()
+
+				if stat(path, &information) != 0, ![ENOENT, ENOTDIR].contains(errno) { throw FileError.unreadable(path, errno) }
+
 				try Self.checkFolder(of: path)
 
 				if Self.necessaryRoles.contains(role) { throw FileError.unreadable(path, ENOENT) }
@@ -143,22 +148,30 @@ struct ServerBackup: Sendable {
 				return nil
 			}
 
-			let suffix = role == .banner ? (path as NSString).pathExtension : ""
-
-			return Source(role: role, path: try Files.realPath(path), suffix: suffix.isEmpty ? "" : "." + suffix)
+			return Source(role: role, path: try Files.realPath(path), name: role == .banner ? Backup.nameOfBanner(at: path) : role.name)
 		}
 	}
 
 	/// What is on a volume that is not connected must not be taken for something that the server doesn't have.
 	private static func checkFolder(of path: String) throws {
 		if let folder = WCInstaller.missingFolder(ofPath: path, outside: WCDataPath()) {
-			throw WCErrorWithDescription(Files.exists(folder) ? String(localized: "The folder “\(folder)” is empty") : String(localized: "The folder “\(folder)” is missing"),
-				String(localized: "The backup would be incomplete. If the folder is on a volume that is not connected, connect it and try again. Otherwise correct the path in etc/wired.conf in the data folder first."))
+			throw missingFolder(folder)
 		}
 	}
 
+	private static func missingFolder(_ folder: String) -> any Error {
+		WCErrorWithDescription(Files.exists(folder) ? String(localized: "The folder “\(folder)” is empty") : String(localized: "The folder “\(folder)” is missing"),
+			String(localized: "The backup would be incomplete. If the folder is on a volume that is not connected, connect it and try again. Otherwise correct the path in etc/wired.conf in the data folder first."))
+	}
+
 	private func sharedFiles(in path: String) throws -> (path: String, files: SharedFiles) {
-		try Self.checkFolder(of: path + "/" + Backup.Role.files.name)
+		// An empty folder on a volume that is connected is just empty. On the disk of the system, it can be the place of one that isn't.
+		if !Files.isOnOtherVolume(path), let folder = WCInstaller.missingFolder(ofPath: path + "/" + Backup.Role.files.name, outside: WCDataPath()) {
+			guard Files.exists(folder) else { throw Self.missingFolder(folder) }
+
+			throw WCErrorWithDescription(String(localized: "The folder “\(folder)” is empty"),
+				String(localized: "If it is the place of a volume that is not connected, connect it and try again. If it has no files yet, put one into it, or make the backup without the shared files."))
+		}
 
 		let path = try Files.realPath(path)
 
@@ -182,14 +195,25 @@ struct ServerBackup: Sendable {
 			} else {
 				add(source.role, source.name, try copier.copyPrivately(source.path, to: path))
 			}
+
+			if source.role == .settings, let number = BackupSettings.lineWithControlCharacter(in: try Data(contentsOf: URL(filePath: path))) {
+				throw WCErrorWithDescription(String(localized: "Line \(number.formatted()) of “\(source.path)” has a control character"),
+					String(localized: "A backup with it could not be restored. Remove the character with a text editor and try again."))
+			}
 		}
 
-		// Pictures that are newer than the database do no harm: the server puts them aside. It doesn't use those of another one.
-		if let mark = ServerDatabase.markOfPictures(at: folder + "/" + Backup.Role.database.name),
-			let picturesPath = server.path(of: .pictures), mark == ServerFiles.mark(at: picturesPath + "/" + ServerFiles.markOfPictures) {
+		if let mark = ServerDatabase.markOfPictures(at: folder + "/" + Backup.Role.database.name), let picturesPath = server.path(of: .pictures),
+			try Self.hasPictures(of: mark, at: picturesPath, database: folder + "/" + Backup.Role.database.name) {
 			for (name, contents) in try copyPictures(from: picturesPath, to: folder + "/" + Backup.Role.pictures.name, copier) {
 				add(.pictures, Backup.Role.pictures.name + "/" + name, contents)
 			}
+
+			// Its volume may be gone since, as if the server had deleted all of them.
+			guard try Self.hasPictures(of: mark, at: picturesPath, database: folder + "/" + Backup.Role.database.name) else {
+				throw FileError.unreadable(picturesPath, ENOENT)
+			}
+
+			try? Files.synchronize(folder + "/" + Backup.Role.pictures.name)
 		}
 
 		if let shared {
@@ -211,6 +235,8 @@ struct ServerBackup: Sendable {
 				do {
 					add(.files, name + "/" + path, try copier.copyWithAttributes(shared.path + "/" + path, to: copy))
 				} catch FileError.unreadable(shared.path + "/" + path, _) {
+					if SharedFiles.protects(copy) { throw SharedFiles.missingProtection(shared.path + "/" + path) }
+
 					// Somebody has moved or deleted it meanwhile.
 					leftOut += 1
 				}
@@ -219,6 +245,8 @@ struct ServerBackup: Sendable {
 			for (path, size) in shared.files.entries.reversed() where size == nil {
 				try? copier.copyAttributes(ofFolder: shared.path + "/" + path, to: folder + "/" + name + "/" + path)
 			}
+
+			try? Files.synchronize(folder + "/" + name)
 		}
 
 		try writeList(Backup(version: Backup.serverVersion(), name: server.config.string(forKey: "name"),
@@ -227,7 +255,33 @@ struct ServerBackup: Sendable {
 				banlist: folder + "/" + Backup.Role.banlist.name, database: folder + "/" + Backup.Role.database.name),
 			files: files), to: folder)
 
+		guard (try? BackupReader(URL(filePath: folder))) != nil else {
+			throw WCErrorWithDescription(String(localized: "The backup could not be completed"),
+				String(localized: "Its list can’t be read again. The name of the server or of a shared file may have unusual characters."))
+		}
+
 		return leftOut
+	}
+
+	/// Whether this folder is the one of the database. Without it, there must be no pictures: the backup would lack them. Pictures that
+	/// are newer than the database do no harm, as the server puts them aside.
+	private static func hasPictures(of mark: String, at path: String, database: String) throws -> Bool {
+		let markPath = path + "/" + ServerFiles.markOfPictures
+		let foundMark = ServerFiles.mark(at: markPath)
+
+		if foundMark == mark { return true }
+
+		if ServerDatabase.counts(at: database).pictures == 0 { return false }
+
+		if foundMark != nil {
+			throw WCErrorWithDescription(String(localized: "The pictures in “\(path)” belong to another server"),
+				String(localized: "The backup would have none of the pictures of this one. Correct “picture folder” in etc/wired.conf in the data folder first."))
+		}
+
+		try checkFolder(of: path)
+		try checkFolder(of: markPath)
+
+		throw FileError.unreadable(path, access(markPath, R_OK) == 0 ? EIO : errno)
 	}
 
 	private func copyPictures(from path: String, to newPath: String, _ copier: FileCopier) throws -> [(String, FileCopier.Contents)] {
