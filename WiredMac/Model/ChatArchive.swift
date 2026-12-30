@@ -534,6 +534,7 @@ final class ChatArchive {
 		item.isOwn = isOwn(entry)
 		item.isEdited = entry.isEdited
 		item.pictures = entry.pictures
+		session.pictures.received(entry.pictures)
 		item.answeredNumber = entry.answeredEntry
 		item.reactions = entry.reactions
 

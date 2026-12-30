@@ -1446,6 +1446,7 @@ final class Session: Identifiable {
 		let conversation = messages.conversation(with: person, kind: kind, isOnline: isOnline)
 
 		settings.statistics.addReceivedMessage()
+		self.pictures.received(pictures)
 
 		let pageID = canAnswerPages ? pageID : nil
 
@@ -1657,6 +1658,8 @@ final class Session: Identifiable {
 		}
 
 		guard let chat = chat(chatID) else { return }
+
+		self.pictures.received(pictures)
 
 		let isOwn = isSameUser(id)
 		var line = Chat.Line(userID: id, text: text, pictures: pictures, isAction: isAction, isOwn: isOwn)

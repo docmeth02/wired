@@ -1,10 +1,10 @@
-import Foundation
+import SwiftUI
 import XCTest
 
 @testable import WiredMacKit
 
 /// Pictures as they are sent and loaded, mostly with a real server for Wired 1.2.
-final class PictureTests: ServerTestCase {
+final class PictureTests: ViewTestCase {
 	override class var serverVersion: TestServer.Version { .extended }
 
 	private static let agreement = "x1 draft=1 entries=1 pictures=1 rights=1"
@@ -229,6 +229,80 @@ final class PictureTests: ServerTestCase {
 		try await server.order("reset")
 		try await wait { admin.isConnected && self.fileCount(folder) == 0 }
 		XCTAssertNil(admin.pictures.picture(Picture(id: id, kind: .png, size: 1, name: "", dimensions: PictureDimensions(width: 1, height: 1)), of: nil).shown)
+	}
+
+	/// The pictures come back with a backup, also for somebody who was connected all the time.
+	func testRestore() async throws {
+		for resetsBefore in [true, false] {
+			let server = try await startServer(.wired)
+			let admin = try await logIn("Alex", to: server, login: "admin"), other = try await logIn("Zoe", to: server, login: "admin")
+
+			try await add([TestPicture.photo(.png)], to: admin.publicChat.pictures, of: admin)
+			admin.submit("", in: admin.publicChat)
+			try await wait { self.line(admin) != nil && self.line(other) != nil }
+
+			let sessions = [admin, other], old = try sessions.map { try picture($0) }
+
+			sessions.forEach { $0.settings.reconnectsAutomatically = true }
+
+			for (index, order) in (resetsBefore ? ["backup", "reset", "restore"] : ["backup", "restore"]).enumerated() {
+				try await server.order(order)
+				try await wait { sessions.allSatisfy { $0.isConnected && $0.connectionCount == index + 2 && !$0.publicChat.isLoading && (self.line($0) == nil) == (order == "reset") } }
+			}
+
+			for (session, old) in zip(sessions, old) {
+				let picture = try picture(session)
+
+				XCTAssertEqual(problem(old), .gone)
+				XCTAssertTrue(isWaiting(picture))
+				session.pictures.appear(picture)
+				try await wait { picture.shown != nil }
+			}
+		}
+	}
+
+	/// The same on the screen, where the views of the old lines are still there for a moment.
+	func testRestoreOnScreen() async throws {
+		let server = try await startServer(.wired)
+		let session = try await logIn("Alex", to: server, login: "admin"), chat = session.publicChat
+		let window = openWindow(NSHostingView(rootView: ChatView(model: try makeModel(bookmarks: []), session: session, chat: chat)), width: 900, height: 700)
+
+		func isSeen() -> Bool {
+			guard let line = line(session) else { return false }
+
+			let picture = session.pictures.picture(line.pictures[0], of: line.number)
+
+			return picture.shown != nil && picture.viewCount == 1
+		}
+
+		try await add([TestPicture.photo(.png)], to: chat.pictures, of: session)
+		session.submit("", in: chat)
+		try await wait { isSeen() }
+
+		let old = try picture(session)
+
+		session.settings.reconnectsAutomatically = true
+		try await server.order("backup")
+		try await wait { session.isConnected && session.connectionCount == 2 && isSeen() }
+		try await server.order("reset")
+		try await wait { session.isConnected && session.connectionCount == 3 && !chat.isLoading && self.line(session) == nil && session.canSendPictures }
+		try await wait { old.viewCount == 0 }
+
+		// The new one has the same number.
+		let animation = TestPicture.animation()
+
+		try await add([animation], to: chat.pictures, of: session)
+		session.submit("", in: chat)
+		try await wait { isSeen() }
+		XCTAssertEqual(try picture(session).id, old.id)
+		XCTAssertEqual(try picture(session).picture.size, animation.count)
+
+		try await server.order("restore")
+		try await wait { session.isConnected && session.connectionCount == 4 && isSeen() }
+		XCTAssertEqual(try picture(session).picture, old.picture)
+		XCTAssertFalse(try picture(session) === old)
+		XCTAssertEqual(old.viewCount, 0)
+		window.contentView = NSView()
 	}
 
 	/// Messages stay when the server has other data, but not what their numbers mean.
