@@ -425,6 +425,10 @@ void wd_files_stat_path(wi_string_t *path) {
 	checksum = NULL;
 	comment = wd_files_comment(path);
 	
+	/* one from an older version or the Finder. The answer has no invalid bytes, and what replaces them is longer. */
+	if(comment)
+		comment = wd_text_by_cutting(wi_string_by_replacing_invalid_utf8(comment), WD_TEXT_LIMIT);
+	
 	switch(type) {
 		case WD_FILE_TYPE_DROPBOX:
 			if(wd_user_account(user)->view_dropboxes)

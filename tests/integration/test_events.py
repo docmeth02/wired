@@ -201,11 +201,11 @@ class EventsTest(EventsTestCase):
         self.assertEqual([], self.events(admin, "search=/readme"))
 
     def test_files_that_do_not_exist(self):
-        """Setting a comment or the type of one succeeds, with any name that fits into a command, but changes nothing."""
+        """Setting a comment or the type of one succeeds, but changes nothing."""
         server = self.start(files={"files/readme.txt": b"x"})
         admin = self.full(server)
-        for name in ("missing", "x" * 200, "ä" * 60000):
-            self.assertEqual([0, 0], [admin.run("COMMENT", "/" + name, "text").code, admin.run("TYPE", "/" + name, 1).code])
+        for name, code in (("missing", 0), ("x" * 200, 0), ("ä" * 60000, 520)):
+            self.assertEqual([code, 0], [admin.run("COMMENT", "/" + name, "text").code, admin.run("TYPE", "/" + name, 1).code])
         self.assertEqual(0, admin.run("COMMENT", "/." * 60000 + "/" * 60000 + "readme.txt", "text").code)
         self.assertEqual([("file-changed", {"path": "/readme.txt"})], self.events(admin))
 

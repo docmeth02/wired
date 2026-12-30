@@ -29,6 +29,7 @@
 
 #include "config.h"
 
+#include <errno.h>
 #include <math.h>
 #include <string.h>
 #include <wired/wired.h>
@@ -106,6 +107,7 @@ typedef struct _wd_commands		wd_commands_t;
 #define WD_ARGUMENT_NAME		'n'
 #define WD_ARGUMENT_TOPIC		'o'
 #define WD_ARGUMENT_TEXT		't'
+#define WD_ARGUMENT_COMMENT		'm'
 #define WD_ARGUMENT_CHAT		'c'
 #define WD_ARGUMENT_MESSAGE		'p'
 #define WD_ARGUMENT_ENTRY		'e'
@@ -275,7 +277,7 @@ static wd_commands_t			wd_commands[] = {
  { "CODES",
    WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_codes,		WD_FEATURE_ACCOUNT },
  { "COMMENT",
-   WD_USER_LOGGED_IN,		2,	"-t",	true,		wd_cmd_comment },
+   WD_USER_LOGGED_IN,		2,	"-m",	true,		wd_cmd_comment },
  { "CONNECTS",
    WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_connects,	WD_FEATURE_PROFILE },
  { "CREATEBOARD",
@@ -657,6 +659,10 @@ static wi_boolean_t wd_command_arguments_are_valid(const char *types, wi_array_t
 			
 			case WD_ARGUMENT_TEXT:
 				valid = wd_text_is_valid(argument, true);
+				break;
+			
+			case WD_ARGUMENT_COMMENT:
+				valid = (length <= WD_TEXT_LIMIT && wd_text_is_valid(argument, true));
 				break;
 			
 			/* must have something to say, unless there are pictures; those of an entry are only known later */
@@ -1423,7 +1429,7 @@ static void wd_cmd_codes(wi_array_t *arguments) {
 
 static void wd_cmd_comment(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
-	wi_string_t		*path, *realpath;
+	wi_string_t		*path, *realpath, *comment;
 	
 	if(!wd_user_account(user)->alter_files) {
 		wd_reply(516, WI_STR("Permission Denied"));
@@ -1441,8 +1447,18 @@ static void wd_cmd_comment(wi_array_t *arguments) {
 	if(wd_attachments_are_protected(realpath))
 		return;
 	
+	/* only the file system knows how long a name can be */
+	if(!wi_fs_lstat_path(realpath, NULL) && wi_error_code() == ENAMETOOLONG) {
+		wd_reply(520, WI_STR("File or Directory Not Found"));
+		
+		return;
+	}
+	
+	/* with a longer one, clients would drop the answer to STAT. Those of Wired 1.1 know no error for it. */
+	comment = wd_text_by_cutting(WI_ARRAY(arguments, 1), WD_TEXT_LIMIT);
+	
 	/* it also succeeds for a file that does not exist */
-	if(!wd_files_set_comment(path, WI_ARRAY(arguments, 1)))
+	if(!wd_files_set_comment(path, comment))
 		wd_reply(500, WI_STR("Command Failed"));
 	else if(wi_fs_path_exists(realpath, NULL))
 		wd_events_add_with_paths("file-changed", path, NULL);
