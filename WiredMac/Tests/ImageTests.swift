@@ -1524,6 +1524,30 @@ final class ImageTests: ViewTestCase {
 		model.close(session)
 	}
 
+	/// The reason why an upload was stopped, with what the user can do.
+	func testOutdatedUpload() async throws {
+		let model = try makeModel(bookmarks: [])
+		let (session, server, _) = try await connect(model, files: [])
+		let source = try makeFolder("Source").appending(path: "Lighthouse walk.aiff")
+
+		session.transfers.recoveryDelays = []
+		try Data(count: 4_000_000).write(to: source)
+		try await server.order("cut 2000000")
+		session.transfers.upload(source, to: "/")
+
+		let transfer = session.transfers.transfers[0]
+
+		try await wait { transfer.state == .disconnected }
+		model.alerts.dismiss()
+		try Data(count: 5_000_000).write(to: source)
+		session.transfers.start(transfer)
+		try await wait { transfer.state == .stopped }
+		model.alerts.dismiss()
+		model.show(.transfers, of: session)
+		try await draw(model, name: "transfer-outdated", showing: "Stopped", "To send it from the beginning", "with another name")
+		model.close(session)
+	}
+
 	func testPreviews() async throws {
 		let folder = try makeFolder("Preview")
 
