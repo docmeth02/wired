@@ -11950,6 +11950,93 @@
         }
       }
     },
+    "The accounts of the backup can then use the shared folder, each with its rights." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Accounts des Backups können dann den freigegebenen Ordner nutzen, jeder mit seinen Rechten."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les comptes de la sauvegarde pourront alors utiliser le dossier partagé, chacun avec ses droits."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gli account del backup potranno poi usare la cartella condivisa, ciascuno con i propri diritti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "復元後は、バックアップのアカウントがそれぞれの権限で共有フォルダを使用できます。"
+          }
+        }
+      }
+    },
+    "Unlike now, the server will announce itself to trackers: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anders als jetzt meldet sich der Server bei Trackern an: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contrairement à maintenant, le serveur s’annoncera auprès de trackers : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A differenza di ora, il server si annuncerà ai tracker: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在と異なり、サーバは次のトラッカーに登録されます: %@"
+          }
+        }
+      }
+    },
+    "Unlike now, the server will announce itself in the local network." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anders als jetzt zeigt sich der Server im lokalen Netzwerk."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contrairement à maintenant, le serveur s’annoncera sur le réseau local."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A differenza di ora, il server si annuncerà nella rete locale."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在と異なり、サーバはローカルネットワークに公開されます。"
+          }
+        }
+      }
+    },
     "Shared files: are in the backup" : {
       "extractionState" : "manual",
       "localizations" : {

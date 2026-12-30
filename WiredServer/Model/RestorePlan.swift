@@ -274,6 +274,30 @@ struct RestorePlan {
 		try config.save()
 	}
 
+	// MARK: - What others see
+
+	/// Those that this server doesn't tell about itself yet.
+	func newTrackers(server: ServerFiles) -> [String] {
+		func trackers(of config: WCConfig) -> [String] {
+			(config.array(forKey: "tracker") as? [String] ?? []).map { ConfigModel.Tracker(url: $0).host }.filter { !$0.isEmpty }
+		}
+
+		guard Self.isOn("register", in: config) else { return [] }
+
+		let known = server.config.bool(forKey: "register") ? trackers(of: server.config) : []
+
+		return trackers(of: config).reduce(into: []) { if !(known + $0).contains($1) { $0.append($1) } }
+	}
+
+	func isNewInLocalNetwork(server: ServerFiles) -> Bool {
+		Self.isOn("zeroconf", in: config) && !server.config.bool(forKey: "zeroconf")
+	}
+
+	/// The server reads more numbers than the application, so what is not clearly off counts as on.
+	private static func isOn(_ key: String, in config: WCConfig) -> Bool {
+		config.string(forKey: key).lowercased().wholeMatch(of: /no|false|0*/) == nil
+	}
+
 	// MARK: - Checking
 
 	/// Whether the server would start with them. The folder is for a copy.

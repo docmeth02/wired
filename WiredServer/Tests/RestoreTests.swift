@@ -132,6 +132,43 @@ final class RestoreTests: RestoreTestCase {
 		XCTAssertEqual(prompter.replaced, [])
 	}
 
+	/// Only what is new about it.
+	func testAnnouncements() async throws {
+		_ = try await openModel()
+		try backUp()
+
+		func set(_ values: [String: [String]], in config: WCConfig) {
+			for key in ["register", "zeroconf", "tracker"] { config.setArray(values[key] ?? [], forKey: key) }
+		}
+
+		func contents(_ settings: [String: [String]], now: [String: [String]] = [:]) throws -> ServerRestore.Contents {
+			let config = try config()
+
+			set(now, in: config)
+			try config.save()
+			try changeSettings { set(settings, in: $0) }
+
+			return try ServerRestore(url, progress: Progress()).contents
+		}
+
+		let trackers = ["wiredtracker://one.example.org/Music", "wiredtracker://two.example.org:2100/"]
+
+		for (value, isOn) in ["yes": true, "TRUE": true, "1": true, "0x1": true, "no": false, "False": false, "0": false] {
+			let contents = try contents(["register": [value], "zeroconf": [value], "tracker": trackers])
+
+			XCTAssertEqual(contents.newTrackers, isOn ? ["one.example.org", "two.example.org:2100"] : [], value)
+			XCTAssertEqual(contents.isNewInLocalNetwork, isOn, value)
+		}
+
+		let all = ["register": ["yes"], "zeroconf": ["yes"], "tracker": trackers]
+
+		XCTAssertEqual(try contents(all, now: all).newTrackers, [])
+		XCTAssertFalse(try contents(all, now: all).isNewInLocalNetwork)
+		XCTAssertEqual(try contents(all, now: ["register": ["yes"], "tracker": [trackers[0]]]).newTrackers, ["two.example.org:2100"])
+		XCTAssertEqual(try contents(all, now: ["tracker": trackers]).newTrackers.count, 2)
+		XCTAssertEqual(try contents(["tracker": trackers]).newTrackers, [])
+	}
+
 	/// The application can read neither the accounts nor the database, and still backs them up and replaces them.
 	func testDamagedServer() async throws {
 		let model = try await makeServer()

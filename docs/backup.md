@@ -36,6 +36,7 @@ The app checks the backup before it asks you, and changes nothing if something i
 - Port and name are those of the backup. The files go to their usual places in the data folder of this Mac, or to those where this server has them now, if these are in the data folder. The paths in the settings of the backup only choose between these two.
 - Your comments in `wired.conf` stay. A setting that this version doesn't know becomes a comment, and settings with control characters are refused.
 - A `wired.conf` that isn't in UTF-8 is taken for Latin-1, and is in UTF-8 afterwards.
+- The accounts of the backup can use the shared files afterwards, each with its rights. The app says so before, and also if the server will announce itself to trackers or in the local network and doesn't do so now.
 - The folder of an account or a group can't lead out of the shared files.
 - Clients notice that the database is an older one, and load the chat and the boards again.
 
