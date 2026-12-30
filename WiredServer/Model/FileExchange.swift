@@ -13,8 +13,18 @@ struct FileExchange {
 		let newPath: String?
 	}
 
+	/// How far an exchange is, which the name of its folder ends with. The application may be killed at any moment.
+	enum Stage: String, CaseIterable {
+		/// The old files are in their places, and only the server may have to be started again.
+		case prepared = ".prepared"
+		/// Some may be moved already. The server refuses to start.
+		case unfinished = ".unfinished"
+		/// All new files are in their places, and only the server may have to be started again.
+		case replaced = ".replaced"
+	}
+
 	private struct List: Codable {
-		let wasRunning: Bool
+		var wasRunning: Bool
 		/// The system starts the server at login, but only once.
 		var bootSession = FileExchange.bootSession
 		let moves: [Move]
@@ -39,7 +49,7 @@ struct FileExchange {
 	}
 
 	static let folderName = "Replaced Files"
-	private static let unfinishedSuffix = ".unfinished", listName = "Moved Files.plist"
+	private static let listName = "Moved Files.plist"
 
 	// MARK: - The server
 
@@ -80,7 +90,7 @@ struct FileExchange {
 
 	/// Stops a running server, and starts it again in any case, unless its files could not be put back. The new files are planned
 	/// when it has stopped, as it may have changed its own ones until then.
-	static func perform(_ plan: () throws -> (URL, _ wasRunning: Bool) throws -> [Move]) -> Outcome {
+	static func perform(_ plan: () throws -> (URL) throws -> [Move]) -> Outcome {
 		var outcome = Outcome()
 
 		do {
@@ -100,59 +110,96 @@ struct FileExchange {
 					try WCLaunchAgent.shared().canStart()
 				}
 
-				defer {
-					outcome.isStuck = isUnfinished
+				var folder = try createFolder(.prepared)
 
-					if wasRunning, !outcome.isStuck {
-						start(&outcome)
+				do {
+					try write(List(wasRunning: wasRunning, moves: []), to: folder)
+					outcome.replaced = try replace(&folder, plan)
+				} catch {
+					outcome.errors.append(error)
+
+					do {
+						try putBack(&folder, keepsNewFiles: false)
+					} catch {
+						outcome.errors = [error]
+						outcome.isStuck = true
+
+						return
 					}
 				}
 
-				try stopServer()
+				if wasRunning {
+					start(&outcome)
+				}
 
-				let prepare = try plan()
-
-				outcome.replaced = try replace { try prepare($0, wasRunning) }
+				finish(folder)
 			}
 		} catch {
-			outcome.errors.insert(error, at: 0)
+			outcome.errors.append(error)
 		}
 
 		return outcome
 	}
 
-	private static func replace(_ prepare: (URL) throws -> [Move]) throws -> [URL] {
-		let folder = try createFolder()
+	private static func replace(_ folder: inout URL, _ plan: () throws -> (URL) throws -> [Move]) throws -> [URL] {
+		try stopServer()
+
+		let prepare = try plan()
 
 		do {
+			folder = try setStage(.unfinished, of: folder)
+
 			let moves = try prepare(folder)
 
 			for move in moves {
 				try carryOut(move, in: folder)
 			}
 
-			let finalFolder = folder.deletingPathExtension()
-
-			try Files.synchronize(folder.path)
+			try synchronize(moves, in: folder)
 			// From now on, it counts.
-			try Files.rename(folder.path, to: finalFolder.path)
-			try? Files.synchronize(parentFolder.path)
+			folder = try setStage(.replaced, of: folder)
 
-			return [finalFolder] + moves.compactMap(\.savedPath).filter { $0.hasPrefix("/") }.map { URL(filePath: $0) }
+			return replacedPlaces(moves, folder)
 		} catch {
-			try undo(folder, keepsNewFiles: false)
-
 			throw WCErrorWithDescription(error.localizedDescription, [(error as NSError).localizedRecoverySuggestion,
 				String(localized: "Everything is as it was before.")].compactMap { $0 }.joined(separator: " "))
 		}
 	}
 
-	static func createFolder() throws -> URL {
+	private static func replacedPlaces(_ moves: [Move], _ folder: URL) -> [URL] {
+		[folder.deletingPathExtension()] + moves.compactMap(\.savedPath).filter { $0.hasPrefix("/") }.map { URL(filePath: $0) }
+	}
+
+	/// The server runs again, so nothing has to be remembered any more.
+	private static func finish(_ folder: URL) {
+		if stage(of: folder) == .replaced {
+			try? Files.rename(folder.path, to: folder.deletingPathExtension().path)
+		} else {
+			try? FileManager.default.removeItem(at: folder)
+		}
+	}
+
+	private static func stage(of folder: URL) -> Stage? {
+		Stage.allCases.first { folder.path.hasSuffix($0.rawValue) }
+	}
+
+	private static func setStage(_ stage: Stage, of folder: URL) throws -> URL {
+		let newFolder = URL(filePath: folder.deletingPathExtension().path + stage.rawValue, directoryHint: .isDirectory)
+
+		if newFolder != folder {
+			try Files.rename(folder.path, to: newFolder.path)
+			try Files.synchronize(parentFolder.path)
+		}
+
+		return newFolder
+	}
+
+	static func createFolder(_ stage: Stage = .unfinished) throws -> URL {
 		let parent = parentFolder
 		let name = Date.now.formatted(Date.VerbatimFormatStyle(
 			format: "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)",
 			timeZone: .current, calendar: Calendar(identifier: .gregorian)))
-		let folder = URL(filePath: Files.freePath(parent.appending(path: name).path) + unfinishedSuffix, directoryHint: .isDirectory)
+		let folder = URL(filePath: Files.freePath(parent.appending(path: name).path) + stage.rawValue, directoryHint: .isDirectory)
 		let attributes = [FileAttributeKey.posixPermissions: 0o700]
 
 		try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true, attributes: attributes)
@@ -162,9 +209,23 @@ struct FileExchange {
 		return folder
 	}
 
+	private static func list(in folder: URL) -> List? {
+		try? PropertyListDecoder().decode(List.self, from: Data(contentsOf: folder.appending(path: listName)))
+	}
+
+	private static func write(_ list: List, to folder: URL) throws {
+		let url = folder.appending(path: listName), encoder = PropertyListEncoder()
+
+		encoder.outputFormat = .xml
+		try encoder.encode(list).write(to: url, options: .atomic)
+		try Files.synchronize(url.path)
+		try Files.synchronize(folder.path)
+		try Files.synchronize(parentFolder.path)
+	}
+
 	/// Creates everything new next to the old, so that only names have to change afterwards. The list of the moves comes first.
 	/// The copies only go to the folder.
-	static func prepare(_ items: [Item], copies: [String] = [], in folder: URL, wasRunning: Bool) throws -> [Move] {
+	static func prepare(_ items: [Item], copies: [String] = [], in folder: URL, wasRunning: Bool = false) throws -> [Move] {
 		let date = folder.deletingPathExtension().lastPathComponent
 		var names = Set((copies.map { ($0 as NSString).lastPathComponent } + [listName]).map { $0.lowercased() })
 
@@ -195,13 +256,7 @@ struct FileExchange {
 			return Move(path: relativePath(item.path), savedPath: savedPath, newPath: newPath.map(relativePath))
 		}
 
-		let encoder = PropertyListEncoder()
-
-		encoder.outputFormat = .xml
-		try encoder.encode(List(wasRunning: wasRunning, moves: moves)).write(to: folder.appending(path: listName), options: .atomic)
-		try Files.synchronize(folder.appending(path: listName).path)
-		try Files.synchronize(folder.path)
-		try Files.synchronize(parentFolder.path)
+		try write(List(wasRunning: wasRunning || list(in: folder)?.wasRunning == true, moves: moves), to: folder)
 
 		for (item, move) in zip(items, moves) {
 			if let newPath = move.newPath.map(absolutePath) {
@@ -240,6 +295,19 @@ struct FileExchange {
 		}
 	}
 
+	/// The new names must be on the disk before the name of the folder says so. Not every volume can do this for a folder.
+	private static func synchronize(_ moves: [Move], in folder: URL) throws {
+		let paths = moves.flatMap { move in
+			[absolutePath(move.path), move.newPath.map(absolutePath), move.savedPath.map { absolutePath($0, in: folder) }].compactMap { $0 }
+		}
+
+		for parent in Set(paths.map { ($0 as NSString).deletingLastPathComponent }) where parent != folder.path {
+			try? Files.synchronize(parent)
+		}
+
+		try Files.synchronize(folder.path)
+	}
+
 	// MARK: - Undoing
 
 	private static var parentFolder: URL {
@@ -250,11 +318,16 @@ struct FileExchange {
 	private static var unfinishedFolders: [URL] {
 		let names = (try? FileManager.default.contentsOfDirectory(atPath: parentFolder.path)) ?? []
 
-		return names.filter { $0.hasSuffix(unfinishedSuffix) }.map { parentFolder.appending(path: $0, directoryHint: .isDirectory) }
+		return names.map { parentFolder.appending(path: $0, directoryHint: .isDirectory) }.filter { stage(of: $0) != nil }
 	}
 
 	static var isUnfinished: Bool {
 		!unfinishedFolders.isEmpty
+	}
+
+	/// Whether nothing is left to do but to start the server.
+	static var isReplaced: Bool {
+		unfinishedFolders.allSatisfy { stage(of: $0) == .replaced }
 	}
 
 	private static var bootSession: String {
@@ -266,44 +339,77 @@ struct FileExchange {
 		return String(decoding: session.prefix { $0 != 0 }, as: UTF8.self)
 	}
 
-	/// The server runs again if it was running before, or if it would have started at a login since: it doesn't start as long as
-	/// there is a folder that is not finished. `nil` if there is none any more.
+	/// Puts the old files back, unless all new ones are in their places already. The server runs again if it was running before,
+	/// or if it would have started at a login since: it doesn't start as long as some files may be old and others new. `nil` if
+	/// there is nothing to do any more.
 	static func recover() throws -> Outcome? {
 		try withLock(waits: true) {
-			let folders = unfinishedFolders
+			var folders = unfinishedFolders
 
 			if folders.isEmpty { return nil }
 
 			var outcome = Outcome()
-			var wasRunning = WCServer.shared().isRunning()
+			var wasRunning = false
 
-			try stopServer()
-			// One from before 2.1 may be running. It would write to the files that are put back.
-			try (try? ServerFiles())?.checkUse()
+			if folders.contains(where: { stage(of: $0) == .unfinished }) {
+				if WCServer.shared().isRunning() {
+					try folders.forEach(noteServer)
+				}
 
-			for folder in folders {
-				let (hasServer, unused) = try undo(folder, keepsNewFiles: true)
+				try stopServer()
+				// One from before 2.1 may be running. It would write to the files that are put back.
+				try (try? ServerFiles())?.checkUse()
+			}
 
-				wasRunning = wasRunning || hasServer
-				outcome.unused += unused
+			for index in folders.indices {
+				let folder = folders[index], list = list(in: folder)
+
+				if stage(of: folder) == .replaced {
+					outcome.replaced += replacedPlaces(list?.moves ?? [], folder)
+					wasRunning = wasRunning || list?.wasRunning == true
+				} else {
+					let (hasServer, unused) = try putBack(&folders[index], keepsNewFiles: true)
+
+					outcome.unused += unused
+					wasRunning = wasRunning || hasServer
+				}
 			}
 
 			if wasRunning {
 				start(&outcome)
 			}
 
+			folders.forEach(finish)
 			outcome.isRunning = WCServer.shared().isRunning()
 
 			return outcome
 		}
 	}
 
+	/// One that was started in the middle of it. It has to run again also if this is interrupted as well.
+	private static func noteServer(in folder: URL) throws {
+		if var list = list(in: folder), !list.wasRunning {
+			list.wasRunning = true
+			try write(list, to: folder)
+		}
+	}
+
 	/// Can be repeated if it is interrupted as well. New files are kept beside the old if something may have written to them.
 	@discardableResult
 	static func undo(_ folder: URL, keepsNewFiles: Bool) throws -> (wasRunning: Bool, unused: [URL]) {
+		var folder = folder
+		let result = try putBack(&folder, keepsNewFiles: keepsNewFiles)
+
+		finish(folder)
+
+		return result
+	}
+
+	@discardableResult
+	private static func putBack(_ folder: inout URL, keepsNewFiles: Bool) throws -> (wasRunning: Bool, unused: [URL]) {
 		let path = folder.appending(path: listName).path
 
-		guard Files.exists(path) else {
+		guard Files.exists(path), stage(of: folder) == .unfinished || list(in: folder) != nil else {
 			// Nothing has been moved without it. If it was lost, whatever is in the folder stays there.
 			if rmdir(folder.path) != 0 {
 				try Files.rename(folder.path, to: Files.freePath(folder.deletingPathExtension().path))
@@ -314,23 +420,33 @@ struct FileExchange {
 
 		let failure = String(localized: "The files of the server could not be put back")
 
-		guard let list = try? PropertyListDecoder().decode(List.self, from: Data(contentsOf: URL(filePath: path))) else {
+		guard let list = list(in: folder) else {
 			throw WCErrorWithDescription(failure, String(localized: "“\(path)”, the list of what was replaced, can’t be read. Quit the application and move the files from its folder back by hand: “wired.conf” to “etc”, the others to the data folder. Then remove “.unfinished” from the name of the folder."))
 		}
 
-		if let missingFolder = list.moves.lazy.compactMap({ missingFolder(of: $0, in: folder) }).first {
+		if stage(of: folder) == .unfinished, let missingFolder = list.moves.lazy.compactMap({ [folder] in missingFolder(of: $0, in: folder) }).first {
 			throw WCErrorWithDescription(failure, String(localized: "The folder “\(missingFolder)” is missing. If it is on a volume that is not connected, connect it and try again. The old files are in “\(folder.path)”, or beside their places on other volumes."))
 		}
 
 		do {
-			let unused = try list.moves.reversed().compactMap { try undo($0, of: list.moves, in: folder) }
+			var unused: [String] = []
+
+			for move in list.moves.reversed() {
+				if stage(of: folder) == .unfinished, let path = try undo(move, of: list.moves, in: folder) {
+					unused.append(path)
+				}
+
+				if let newPath = move.newPath.map(absolutePath), Files.exists(newPath) {
+					try remove(newPath)
+				}
+			}
 
 			if !keepsNewFiles {
 				try unused.forEach(remove)
 			}
 
-			try Files.synchronize(folder.path)
-			try FileManager.default.removeItem(at: folder)
+			try synchronize(list.moves, in: folder)
+			folder = try setStage(.prepared, of: folder)
 
 			let wouldHaveStarted = list.bootSession != bootSession && WCLaunchAgent.shared().startsAtLogin()
 
@@ -385,10 +501,6 @@ struct FileExchange {
 			} else if isReplaced, let savedPath {
 				try Files.rename(savedPath, to: path)
 			}
-		}
-
-		if let newPath = move.newPath.map(absolutePath), Files.exists(newPath) {
-			try remove(newPath)
 		}
 
 		return unusedPath

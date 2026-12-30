@@ -47,14 +47,21 @@ final class ServerModel {
 		guard !isLoaded, progress == nil else { return }
 
 		if FileExchange.isUnfinished {
-			run(String(localized: "Putting back the files of the server…"), task: { Result { try FileExchange.recover() } }) { result in
+			let message = FileExchange.isReplaced ? String(localized: "Starting the server…") : String(localized: "Putting back the files of the server…")
+
+			run(message, task: { Result { try FileExchange.recover() } }) { result in
 				switch result {
 				case .success(let outcome)?:
 					self.open()
 
 					if let outcome {
 						outcome.errors.forEach(self.prompter.show)
-						self.prompter.announceRecovery(unused: outcome.unused, isRunning: outcome.isRunning)
+
+						if outcome.replaced.isEmpty {
+							self.prompter.announceRecovery(unused: outcome.unused, isRunning: outcome.isRunning)
+						} else {
+							self.prompter.announceReset(replaced: outcome.replaced)
+						}
 					}
 				case .failure(let error)?:
 					self.prompter.triesAgain(after: error) ? self.open() : self.quit()

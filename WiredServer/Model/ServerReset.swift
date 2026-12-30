@@ -256,7 +256,7 @@ struct ServerReset {
 
 			try files.checkUse(replacesDatabase: kind != .settings)
 
-			return { folder, wasRunning in try reset.prepare(in: folder, password: password, wasRunning: wasRunning) }
+			return { try reset.prepare(in: $0, password: password) }
 		}
 	}
 

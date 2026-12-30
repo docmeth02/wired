@@ -617,6 +617,97 @@ final class ResetTests: ServerAppTestCase {
 		}
 	}
 
+	/// The data folder as it is now takes the place of the one at the end, as if the computer had crashed.
+	private func crash(with snapshot: URL) async throws {
+		if WCServer.shared().isRunning() {
+			try WCServer.shared().stop()
+		}
+
+		try FileManager.default.removeItem(atPath: path(""))
+		try FileManager.default.moveItem(atPath: snapshot.path, toPath: path(""))
+		XCTAssertFalse(WCServer.shared().isRunning())
+	}
+
+	/// The application is killed when it has just stopped the server, or before it starts it again.
+	func testServerThatWasStopped() async throws {
+		let model = try await openModel()
+		let snapshot = folder.appending(path: "Snapshot"), data = URL(filePath: path(""))
+
+		try await start(model)
+
+		let users = read("users")
+		let outcome = FileExchange.perform {
+			XCTAssertFalse(WCServer.shared().isRunning())
+			try FileManager.default.copyItem(at: data, to: snapshot)
+
+			throw WCErrorWithDescription("Killed", "")
+		}
+
+		XCTAssertEqual(outcome.errors.map(\.localizedDescription), ["Killed"])
+		XCTAssertFalse(outcome.isStuck)
+		XCTAssertTrue(WCServer.shared().isRunning())
+		XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: path("Replaced Files")), [])
+		try await crash(with: snapshot)
+		try await openAgain()
+		XCTAssertTrue(WCServer.shared().isRunning())
+		XCTAssertEqual(read("users"), users)
+
+		// The server takes a moment to start, and until then the name of the folder says so.
+		let folders = path("Replaced Files")
+		let copying = Task.detached {
+			while !Task.isCancelled {
+				if try FileManager.default.contentsOfDirectory(atPath: folders).contains(where: { $0.hasSuffix(".replaced") }) {
+					XCTAssertFalse(WCServer.shared().isRunning())
+					try FileManager.default.copyItem(at: data, to: snapshot)
+
+					return
+				}
+
+				usleep(1000)
+			}
+		}
+
+		XCTAssertEqual(ServerReset.perform(.accounts, password: "new password").errors.count, 0)
+		copying.cancel()
+		try await copying.value
+		XCTAssertFalse(FileExchange.isUnfinished)
+
+		let count = prompter.replaced.count, recoveries = prompter.recoveries.count
+
+		try await crash(with: snapshot)
+		XCTAssertTrue(FileExchange.isUnfinished)
+
+		let newModel = makeModel()
+
+		newModel.open()
+		try await wait { newModel.isLoaded }
+		XCTAssertTrue(WCServer.shared().isRunning())
+		XCTAssertFalse(FileExchange.isUnfinished)
+		XCTAssertEqual(prompter.replaced.count, count + 1)
+		XCTAssertEqual(prompter.recoveries.count, recoveries)
+		XCTAssertNotEqual(read("users"), users)
+		XCTAssertEqual(try String(contentsOf: replacedFolder().appending(path: "users"), encoding: .utf8), users)
+	}
+
+	/// Everything was put back, or nothing moved yet. What the server has written since stays.
+	func testServerThatWasNotStartedAgain() async throws {
+		_ = try await makeOldServer()
+
+		let unfinishedFolder = try FileExchange.createFolder()
+
+		_ = try ServerReset(.server).prepare(in: unfinishedFolder, password: "new password", wasRunning: true)
+		try write("10.1.2.3\n", to: "banlist")
+		try FileManager.default.moveItem(at: unfinishedFolder, to: unfinishedFolder.deletingPathExtension().appendingPathExtension("prepared"))
+
+		let users = read("users")
+
+		try await openAgain()
+		XCTAssertTrue(WCServer.shared().isRunning())
+		XCTAssertEqual(read("banlist"), "10.1.2.3\n")
+		XCTAssertEqual(read("users"), users)
+		XCTAssertEqual(try contents().keys.filter { $0.contains(".new") || $0.contains(".unused") || $0.hasPrefix("Replaced Files") }, [])
+	}
+
 	/// Somebody without the application, or without a list that can be read, can do it by hand as in the guides.
 	func testRecoveryByHand() async throws {
 		_ = try await makeOldServer()
