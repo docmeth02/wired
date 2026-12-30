@@ -821,19 +821,29 @@ final class ResetTests: ServerAppTestCase {
 		_ = try await makeOldServer()
 
 		let before = try contentsWithoutLogs()
-		let reset = try ServerReset(.settings)
-		let unfinishedFolder = try FileExchange.createFolder()
 
-		for move in try reset.prepare(in: unfinishedFolder) {
-			try FileExchange.carryOut(move, in: unfinishedFolder)
+		// The new file has a second name, or the old one is in its place again.
+		for isBack in [false, true] {
+			let reset = try ServerReset(.settings)
+			let unfinishedFolder = try FileExchange.createFolder()
+
+			for move in try reset.prepare(in: unfinishedFolder) {
+				try FileExchange.carryOut(move, in: unfinishedFolder)
+			}
+
+			let unusedPath = path("etc/wired.conf \(unfinishedFolder.deletingPathExtension().lastPathComponent).unused")
+
+			XCTAssertEqual(link(path("etc/wired.conf"), unusedPath), 0)
+
+			if isBack {
+				XCTAssertEqual(rename(unfinishedFolder.appending(path: "wired.conf").path, path("etc/wired.conf")), 0)
+			}
+
+			try await openAgain()
+			XCTAssertEqual(try contentsWithoutLogs(), before)
+			XCTAssertEqual(prompter.recoveries.last?.map(\.path), [unusedPath])
+			try FileManager.default.removeItem(atPath: unusedPath)
 		}
-
-		let unusedPath = path("etc/wired.conf \(unfinishedFolder.deletingPathExtension().lastPathComponent).unused")
-
-		XCTAssertEqual(link(path("etc/wired.conf"), unusedPath), 0)
-		try await openAgain()
-		XCTAssertEqual(try contentsWithoutLogs(), before)
-		XCTAssertEqual(prompter.recoveries.last?.map(\.path), [unusedPath])
 	}
 
 	func testTwoCopiesOfTheApplication() async throws {

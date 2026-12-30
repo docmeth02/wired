@@ -454,6 +454,9 @@ struct FileExchange {
 			for move in list.moves.reversed() {
 				if stage(of: folder) == .unfinished, let path = try undo(move, of: list.moves, in: folder) {
 					unused.append(path)
+				} else if keepsNewFiles, Files.exists(unusedPath(of: move, in: folder)) {
+					// From an attempt that was interrupted.
+					unused.append(unusedPath(of: move, in: folder))
 				}
 
 				if let newPath = move.newPath.map(absolutePath), Files.exists(newPath) {
@@ -490,10 +493,14 @@ struct FileExchange {
 		return Files.volume(of: place) == Files.volume(of: folder.path) ? place : nil
 	}
 
+	/// Where a new file goes that was in use already.
+	private static func unusedPath(of move: Move, in folder: URL) -> String {
+		"\(absolutePath(move.path)) \(folder.deletingPathExtension().lastPathComponent).unused"
+	}
+
 	/// Returns where the new file is now, if it was in use.
 	private static func undo(_ move: Move, of moves: [Move], in folder: URL) throws -> String? {
 		let path = absolutePath(move.path), savedPath = move.savedPath.map { absolutePath($0, in: folder) }
-		var unusedPath: String?
 
 		if let savedPath, Files.isSame(savedPath, path) {
 			// Only the second name.
@@ -508,9 +515,8 @@ struct FileExchange {
 			}
 
 			if isReplaced, Files.exists(path) {
-				let name = "\(path) \(folder.deletingPathExtension().lastPathComponent).unused"
 				// It has this name already if undoing was interrupted as well.
-				let newName = Files.isSame(path, name) ? name : Files.freePath(name)
+				let name = unusedPath(of: move, in: folder), newName = Files.isSame(path, name) ? name : Files.freePath(name)
 
 				if let savedPath {
 					try replace(path, with: savedPath, savingAs: newName)
@@ -518,13 +524,13 @@ struct FileExchange {
 					try Files.rename(path, to: newName)
 				}
 
-				unusedPath = newName
+				return newName
 			} else if isReplaced, let savedPath {
 				try Files.rename(savedPath, to: path)
 			}
 		}
 
-		return unusedPath
+		return nil
 	}
 
 	private static func absolutePath(_ path: String, in folder: URL) -> String {
