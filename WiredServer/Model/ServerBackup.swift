@@ -44,7 +44,8 @@ struct ServerBackup: Sendable {
 				String(localized: "A backup has the passwords and the key of the server, and everybody could download it there. Choose another folder."))
 		}
 
-		if Files.exists(path), !Files.exists(path + "/" + Backup.listName) {
+		// Whatever is in the old one goes.
+		if Files.exists(path), !BackupReader.isBackup(path) || Files.isInside(filesPath, path) || Files.isInside(WCDataPath(), path) {
 			throw WCErrorWithDescription(String(localized: "“\(path)” is not a backup"), String(localized: "It is not replaced. Choose another name."))
 		}
 
@@ -94,18 +95,22 @@ struct ServerBackup: Sendable {
 					throw error
 				}
 
-				try? Files.removeTree(oldPath)
+				remove(oldPath)
 
 				return
 			}
 
-			// The new one counts already.
-			try? Files.removeTree(folder)
+			remove(folder)
 		} else {
 			try Files.rename(folder, to: path)
+			try? Files.synchronize((path as NSString).deletingLastPathComponent)
 		}
+	}
 
-		try? Files.synchronize((path as NSString).deletingLastPathComponent)
+	/// The new one counts already, but its name must be on the disk before the old one is gone.
+	private static func remove(_ oldPath: String) {
+		try? Files.synchronize((oldPath as NSString).deletingLastPathComponent)
+		try? Files.removeTree(oldPath)
 	}
 
 	// MARK: - What is in it

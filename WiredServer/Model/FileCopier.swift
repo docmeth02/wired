@@ -75,6 +75,8 @@ struct FileCopier: Sendable {
 
 		fcopyfile(source, target, nil, copyfile_flags_t(COPYFILE_XATTR))
 		try setPermissions(of: target, like: source, at: newPath)
+		// The names in it. Not every volume can do this for a folder.
+		fsync(target)
 	}
 
 	/// What a file contains, without copying it.

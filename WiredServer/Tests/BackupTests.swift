@@ -219,6 +219,20 @@ final class BackupTests: ServerAppTestCase {
 		try Data("text".utf8).write(to: folder.appending(path: "Text.txt"))
 		XCTAssertThrowsError(try backUp("Folder")) { XCTAssertTrue($0.localizedDescription.hasSuffix("is not a backup"), $0.localizedDescription) }
 		XCTAssertEqual(try names(in: folder), ["Text.txt"])
+
+		// Somebody who can upload files could make the shared folder look like a backup.
+		let config = try WCConfig(contentsOfFile: path("etc/wired.conf"))
+
+		try FileManager.default.copyItem(at: url.appending(path: "Backup.plist"), to: folder.appending(path: "Backup.plist"))
+		config.setString(folder.path, forKey: "files")
+		try config.save()
+		XCTAssertThrowsError(try backUp("Folder"))
+		XCTAssertEqual(try names(in: folder), ["Backup.plist", "Text.txt"])
+		config.setString(folder.path + "/Shared", forKey: "files")
+		try config.save()
+		try FileManager.default.createDirectory(at: folder.appending(path: "Shared"), withIntermediateDirectories: true)
+		XCTAssertThrowsError(try backUp("Folder"))
+		XCTAssertEqual(try names(in: folder), ["Backup.plist", "Shared", "Text.txt"])
 	}
 
 	/// In the middle of a large file, and of many small ones.
@@ -229,13 +243,7 @@ final class BackupTests: ServerAppTestCase {
 			try Data(count: 100_000).write(to: URL(filePath: path("files/\(index)")))
 		}
 
-		let whole = Progress()
-
-		_ = try backUp(includesFiles: true, progress: whole)
-		try FileManager.default.removeItem(at: backups.appending(path: "Test.wiredbackup"))
-
-		// At last when everything is copied, and only the list is missing.
-		for limit in [0, 1, 5_000_000, 15_000_000, whole.completedUnitCount - 1] {
+		for limit in [0, 1, 5_000_000, 15_000_000] as [Int64] {
 			let progress = Progress()
 			let observation = progress.observe(\.completedUnitCount) { progress, _ in
 				if progress.completedUnitCount > limit { progress.cancel() }
@@ -246,6 +254,15 @@ final class BackupTests: ServerAppTestCase {
 			XCTAssertEqual(try names(in: backups), [])
 			observation.invalidate()
 		}
+
+		// At the last moment, when only the name is missing.
+		let progress = Progress()
+		let observation = progress.observe(\.isCancellable) { progress, _ in progress.cancel() }
+
+		XCTAssertThrowsError(try backUp(includesFiles: true, progress: progress)) { XCTAssertTrue($0 is CancellationError, "\($0)") }
+		XCTAssertEqual(progress.completedUnitCount, progress.totalUnitCount)
+		XCTAssertEqual(try names(in: backups), [])
+		observation.invalidate()
 	}
 
 	/// Files that are missing for another reason than that the server never had them.

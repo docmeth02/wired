@@ -45,6 +45,11 @@ struct BackupReader: Sendable {
 		self.entries = entries
 	}
 
+	/// Whether there is a list, whatever is missing.
+	static func isBackup(_ path: String) -> Bool {
+		(try? PropertyListDecoder().decode(Header.self, from: Data(contentsOf: URL(filePath: path + "/" + Backup.listName)))) != nil
+	}
+
 	private static var nothingChanged: String { String(localized: "Nothing was changed.") }
 
 	static func damage(_ path: String) -> any Error {
@@ -147,7 +152,7 @@ struct BackupReader: Sendable {
 		}
 
 		for entry in entries.reversed() where entry.contents == nil {
-			try? copier.copyAttributes(ofFolder: path(of: entry), to: newPlace(entry))
+			try copier.copyAttributes(ofFolder: path(of: entry), to: newPlace(entry))
 		}
 	}
 
