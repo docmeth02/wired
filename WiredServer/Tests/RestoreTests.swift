@@ -254,7 +254,11 @@ final class RestoreTests: ServerAppTestCase {
 		let pid = try await pid()
 		let unfinishedFolder = try FileExchange.createFolder(.prepared)
 
-		_ = try ServerRestore(url, progress: Progress()).prepare(in: unfinishedFolder, FileCopier(progress: Progress()))
+		let items = try ServerRestore(url, progress: Progress()).prepare(in: unfinishedFolder, FileCopier(progress: Progress()))
+		let database = try XCTUnwrap(items.first { $0.path == path("database") }?.newPath)
+
+		// What the server was still doing with the copy.
+		try Data("log".utf8).write(to: URL(filePath: database + "-wal"))
 
 		let list = unfinishedFolder.appending(path: "Moved Files.plist")
 

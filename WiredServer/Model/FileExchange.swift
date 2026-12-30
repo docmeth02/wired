@@ -459,8 +459,11 @@ struct FileExchange {
 					unused.append(unusedPath(of: move, in: folder))
 				}
 
-				if let newPath = move.newPath.map(absolutePath), Files.exists(newPath) {
-					try Files.removeTree(newPath)
+				if let newPath = move.newPath.map(absolutePath) {
+					// A database that was being prepared can have its log beside it.
+					for path in ServerDatabase.suffixes.map({ newPath + $0 }) where Files.exists(path) {
+						try Files.removeTree(path)
+					}
 				}
 			}
 
