@@ -249,12 +249,12 @@ struct ServerReset {
 	// MARK: - Replacing
 
 	static func perform(_ kind: Kind, password: String? = nil) -> FileExchange.Outcome {
-		FileExchange.perform {
+		FileExchange.perform { _, folder in
 			let files = try ServerFiles(), reset = try ServerReset(kind, of: files)
 
 			try files.checkUse(replacesDatabase: kind != .settings)
 
-			return { try reset.prepare(in: $0, password: password) }
+			return try reset.prepare(in: folder, password: password)
 		}
 	}
 

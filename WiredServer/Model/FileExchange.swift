@@ -27,10 +27,13 @@ struct FileExchange {
 		var wasRunning: Bool
 		/// The system starts the server at login, but only once.
 		var bootSession = FileExchange.bootSession
+		/// Of a backup. Without it, it is a reset.
+		var isRestore: Bool?
 		let moves: [Move]
 	}
 
 	struct Outcome: Sendable {
+		var isRestore = false
 		/// Where everything is that was replaced: the folder, and what is on other volumes. Empty if nothing has changed.
 		var replaced: [URL] = []
 		/// What a server has written meanwhile, and is not used after everything was put back.
@@ -41,11 +44,12 @@ struct FileExchange {
 		var isRunning = false
 	}
 
-	/// Something that has to go, and what creates the new one.
+	/// Something that has to go, and what creates the new one, or where that is already.
 	struct Item {
 		let path: String
 		var isFolder = false
 		var create: ((String) throws -> Void)?
+		var newPath: String?
 	}
 
 	static let folderName = "Replaced Files"
@@ -88,10 +92,11 @@ struct FileExchange {
 
 	// MARK: - Replacing
 
-	/// Stops a running server, and starts it again in any case, unless its files could not be put back. The new files are planned
-	/// when it has stopped, as it may have changed its own ones until then.
-	static func perform(_ plan: () throws -> (URL) throws -> [Move]) -> Outcome {
-		var outcome = Outcome()
+	/// Stops a running server, and starts it again in any case, unless its files could not be put back. What takes long can be
+	/// created before that. The moves are planned when it has stopped, as it may have changed its own files until then.
+	static func perform(isRestore: Bool = false, creating create: (URL) throws -> [Item] = { _ in [] },
+		_ plan: ([Item], URL) throws -> [Move]) -> Outcome {
+		var outcome = Outcome(isRestore: isRestore)
 
 		do {
 			try withLock(waits: false) {
@@ -99,7 +104,7 @@ struct FileExchange {
 				guard !isUnfinished else {
 					outcome.isStuck = true
 
-					throw WCErrorWithDescription(String(localized: "A reset of the server was interrupted"),
+					throw WCErrorWithDescription(String(localized: "The files of the server were not replaced completely"),
 						String(localized: "Open the application again. It puts the files back."))
 				}
 
@@ -113,8 +118,11 @@ struct FileExchange {
 				var folder = try createFolder(.prepared)
 
 				do {
-					try write(List(wasRunning: wasRunning, moves: []), to: folder)
-					outcome.replaced = try replace(&folder, plan)
+					try write(List(wasRunning: wasRunning, isRestore: isRestore, moves: []), to: folder)
+
+					let items = try create(folder)
+
+					outcome.replaced = try replace(&folder) { try plan(items, $0) }
 				} catch {
 					outcome.errors.append(error)
 
@@ -128,7 +136,7 @@ struct FileExchange {
 					}
 				}
 
-				if wasRunning {
+				if wasRunning, !WCServer.shared().isRunning() {
 					start(&outcome)
 				}
 
@@ -141,15 +149,13 @@ struct FileExchange {
 		return outcome
 	}
 
-	private static func replace(_ folder: inout URL, _ plan: () throws -> (URL) throws -> [Move]) throws -> [URL] {
+	private static func replace(_ folder: inout URL, _ plan: (URL) throws -> [Move]) throws -> [URL] {
 		try stopServer()
 
-		let prepare = try plan()
-
 		do {
-			folder = try setStage(.unfinished, of: folder)
+			let moves = try plan(folder)
 
-			let moves = try prepare(folder)
+			folder = try setStage(.unfinished, of: folder)
 
 			for move in moves {
 				try carryOut(move, in: folder)
@@ -255,15 +261,19 @@ struct FileExchange {
 				savedPath = unusedName(isOnVolume ? (item.path as NSString).lastPathComponent : "\(item.path) \(date)")
 			}
 
-			let newPath = item.create == nil ? nil : unusedName("\(item.path) \(date).new")
+			let newPath = item.newPath ?? (item.create == nil ? nil : unusedName("\(item.path) \(date).new"))
 
 			return Move(path: relativePath(item.path), savedPath: savedPath, newPath: newPath.map(relativePath))
 		}
 
-		try write(List(wasRunning: wasRunning || list(in: folder)?.wasRunning == true, moves: moves), to: folder)
+		let before = list(in: folder)
+
+		try write(List(wasRunning: wasRunning || before?.wasRunning == true, isRestore: before?.isRestore, moves: moves), to: folder)
 
 		for (item, move) in zip(items, moves) {
 			if let newPath = move.newPath.map(absolutePath) {
+				guard item.newPath == nil else { continue }
+
 				try item.create?(newPath)
 				try Files.synchronize(newPath)
 			}
@@ -368,6 +378,8 @@ struct FileExchange {
 			for index in folders.indices {
 				let folder = folders[index], list = list(in: folder)
 
+				outcome.isRestore = outcome.isRestore || list?.isRestore == true
+
 				if stage(of: folder) == .replaced {
 					outcome.replaced += replacedPlaces(list?.moves ?? [], folder)
 					wasRunning = wasRunning || list?.wasRunning == true
@@ -441,12 +453,13 @@ struct FileExchange {
 				}
 
 				if let newPath = move.newPath.map(absolutePath), Files.exists(newPath) {
-					try remove(newPath)
+					try Files.removeTree(newPath)
 				}
 			}
 
+			// No server has run with them.
 			if !keepsNewFiles {
-				try unused.forEach(remove)
+				try unused.forEach(Files.removeTree)
 			}
 
 			try synchronize(list.moves, in: folder)
@@ -480,7 +493,7 @@ struct FileExchange {
 
 		if let savedPath, Files.isSame(savedPath, path) {
 			// Only the second name.
-			try remove(savedPath)
+			try Files.removeTree(savedPath)
 		} else {
 			// Without an old and a new file, this one belongs to another that was replaced, such as the log of the database, or
 			// it has nothing to do with the exchange.
@@ -508,13 +521,6 @@ struct FileExchange {
 		}
 
 		return unusedPath
-	}
-
-	/// A folder in which the server has already put something stays.
-	private static func remove(_ path: String) throws {
-		if Darwin.remove(path) != 0, errno != ENOTEMPTY {
-			throw WCErrorWithDescription(String(localized: "Could not delete “\(path)”"), String(cString: strerror(errno)))
-		}
 	}
 
 	private static func absolutePath(_ path: String, in folder: URL) -> String {

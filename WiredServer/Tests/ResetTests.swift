@@ -577,7 +577,7 @@ final class ResetTests: ServerAppTestCase {
 		try await start(model)
 
 		let users = read("users")
-		let outcome = FileExchange.perform {
+		let outcome = FileExchange.perform { _, _ in
 			XCTAssertFalse(WCServer.shared().isRunning())
 			try FileManager.default.copyItem(at: data, to: snapshot)
 
@@ -856,7 +856,7 @@ final class ResetTests: ServerAppTestCase {
 		let folder = try FileExchange.createFolder()
 		let outcome = ServerReset.perform(.settings)
 
-		XCTAssertEqual(outcome.errors.map(\.localizedDescription), ["A reset of the server was interrupted"])
+		XCTAssertEqual(outcome.errors.map(\.localizedDescription), ["The files of the server were not replaced completely"])
 		XCTAssertTrue(outcome.isStuck)
 		try FileExchange.undo(folder, keepsNewFiles: false)
 	}
