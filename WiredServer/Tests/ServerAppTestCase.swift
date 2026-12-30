@@ -245,11 +245,12 @@ class ServerAppTestCase: XCTestCase {
 		}
 	}
 
-	/// Starts the server after setting the password of the administrator, if it has none.
+	/// Starts the server after setting the password of the administrator, if it has none. It writes its number when everything is
+	/// ready, also the identities of the accounts, a new database and the folder for pictures.
 	func start(_ model: ServerModel) async throws {
 		prompter.passwords = ["secret"]
 		model.startOrStop()
-		try await wait { model.progress == nil && model.status.isRunning }
+		try await wait { model.progress == nil && model.status.isRunning && !self.read("wired.pid").isEmpty }
 	}
 
 	/// What the server reads in a file with settings, in the order of the lines, without those that it doesn't know.

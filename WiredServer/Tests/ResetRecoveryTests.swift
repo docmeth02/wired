@@ -88,8 +88,6 @@ final class ResetRecoveryTests: ResetTestCase {
 		let snapshot = folder.appending(path: "Snapshot"), data = URL(filePath: path(""))
 
 		try await start(model)
-		// The server gives each account an identity when it starts.
-		try await wait { self.read("users").contains("id=") }
 
 		let users = read("users")
 		let outcome = FileExchange.perform { _, _ in
