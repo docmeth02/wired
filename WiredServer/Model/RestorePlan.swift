@@ -66,9 +66,7 @@ struct RestorePlan {
 
 	/// Whether the server finds the same there as the application: it doesn't know "~", and follows a link before "..".
 	private static func isPlain(_ setting: String) -> Bool {
-		let path = setting.hasPrefix("/") ? setting.dropFirst() : setting[...]
-
-		return !setting.hasPrefix("~") && !path.split(separator: "/", omittingEmptySubsequences: false).contains { ["", ".", ".."].contains($0) }
+		!setting.hasPrefix("~") && !setting.split(separator: "/").contains("..")
 	}
 
 	// MARK: - The places
@@ -274,6 +272,30 @@ struct RestorePlan {
 		WCInstaller.setUserOf(config)
 		changes.forEach { config.setString($1, forKey: $0) }
 		try config.save()
+	}
+
+	// MARK: - What others see
+
+	/// Those that this server doesn't tell about itself yet.
+	func newTrackers(server: ServerFiles) -> [String] {
+		func trackers(of config: WCConfig) -> [String] {
+			(config.array(forKey: "tracker") as? [String] ?? []).map { ConfigModel.Tracker(url: $0).host }.filter { !$0.isEmpty }
+		}
+
+		guard Self.isOn("register", in: config) else { return [] }
+
+		let known = server.config.bool(forKey: "register") ? trackers(of: server.config) : []
+
+		return trackers(of: config).reduce(into: []) { if !(known + $0).contains($1) { $0.append($1) } }
+	}
+
+	func isNewInLocalNetwork(server: ServerFiles) -> Bool {
+		Self.isOn("zeroconf", in: config) && !server.config.bool(forKey: "zeroconf")
+	}
+
+	/// The server reads more numbers than the application, so what is not clearly off counts as on.
+	private static func isOn(_ key: String, in config: WCConfig) -> Bool {
+		config.string(forKey: key).lowercased().wholeMatch(of: /no|false|0*/) == nil
 	}
 
 	// MARK: - Checking

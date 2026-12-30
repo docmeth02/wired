@@ -149,7 +149,8 @@ final class ImageTests: ServerAppTestCase {
 
 	private static let backup = ServerRestore.Contents(name: "Harbor Lights", date: Date(timeIntervalSince1970: 1_798_800_000), version: "2.1",
 		counts: Backup.Counts(accounts: 38, groups: 4, bans: 7, boards: 6, posts: 1284, pictures: 310), includesFiles: true,
-		filesPath: NSHomeDirectory() + "/Music/Harbor Lights 2027-01-04 20.15.00")
+		filesPath: NSHomeDirectory() + "/Music/Harbor Lights 2027-01-04 20.15.00", newTrackers: ["tracker.example.org", "wired.example.net:2100"],
+		isNewInLocalNetwork: true)
 
 	/// Nothing is lost by the Return key, and the Escape key always cancels. The system chooses the keys by the titles, so this
 	/// depends on the language.

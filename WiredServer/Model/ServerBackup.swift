@@ -5,7 +5,7 @@ import WiredServerModel
 struct ServerBackup: Sendable {
 	struct Outcome: Equatable, Sendable {
 		let url: URL
-		/// How many of the shared files are not in it: links, aliases, and what can't be read.
+		/// How many of the shared files are not in it: links, aliases, what can't be read, and names that begin with "._".
 		var leftOut = 0
 	}
 
@@ -190,6 +190,7 @@ struct ServerBackup: Sendable {
 			let path = folder + "/" + source.name
 
 			if source.role == .database {
+				try waitForDatabase(at: source.path)
 				try ServerDatabase.copy(source.path, to: path)
 				add(source.role, source.name, try copier.contents(of: path))
 			} else {
@@ -222,7 +223,11 @@ struct ServerBackup: Sendable {
 			try FileManager.default.createDirectory(atPath: folder + "/" + name, withIntermediateDirectories: false)
 			files.append(Backup.File(role: .files, path: name))
 
-			for (path, size) in shared.files.entries {
+			// The types of folders come first: if somebody moves a drop box meanwhile, nothing of it is in the backup without its type.
+			let isFirst = { (entry: (path: String, size: UInt64?)) in entry.size == nil || SharedFiles.protects("/" + entry.path) }
+			let entries = shared.files.entries
+
+			for (path, size) in entries.filter(isFirst) + entries.filter({ !isFirst($0) }) {
 				let copy = folder + "/" + name + "/" + path
 
 				if size == nil {
@@ -235,15 +240,17 @@ struct ServerBackup: Sendable {
 				do {
 					add(.files, name + "/" + path, try copier.copyWithAttributes(shared.path + "/" + path, to: copy))
 				} catch FileError.unreadable(shared.path + "/" + path, _) {
-					if SharedFiles.protects(copy) { throw SharedFiles.missingProtection(shared.path + "/" + path) }
-
 					// Somebody has moved or deleted it meanwhile.
-					leftOut += 1
+					leftOut += try SharedFiles.countLeftOut(shared.path + "/" + path)
 				}
 			}
 
-			for (path, size) in shared.files.entries.reversed() where size == nil {
-				try? copier.copyAttributes(ofFolder: shared.path + "/" + path, to: folder + "/" + name + "/" + path)
+			for (path, size) in entries.reversed() where size == nil {
+				do {
+					try copier.copyAttributes(ofFolder: shared.path + "/" + path, to: folder + "/" + name + "/" + path)
+				} catch FileError.unreadable(shared.path + "/" + path, _) {
+					leftOut += 1
+				}
 			}
 
 			try? Files.synchronize(folder + "/" + name)
@@ -261,6 +268,17 @@ struct ServerBackup: Sendable {
 		}
 
 		return leftOut
+	}
+
+	/// A new server that has just started takes a moment to complete it.
+	private func waitForDatabase(at path: String) throws {
+		let deadline = ContinuousClock.now + .seconds(10)
+
+		while !ServerDatabase.isComplete(at: path), WCServer.shared().isRunning(), ContinuousClock.now < deadline {
+			if progress.isCancelled { throw CancellationError() }
+
+			usleep(50_000)
+		}
 	}
 
 	/// Whether this folder is the one of the database. Without it, there must be no pictures: the backup would lack them. Pictures that

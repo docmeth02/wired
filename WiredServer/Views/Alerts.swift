@@ -136,7 +136,7 @@ final class AlertPrompter: Prompter {
 		case .restore(let contents):
 			alert.alertStyle = .critical
 			alert.messageText = String(localized: "Do you want to restore “\(contents.name)” from this backup?")
-			alert.informativeText = [contents.list, String(localized: "All of this replaces what the server has now. Nothing is deleted: what is replaced goes to a folder with the date. Shared files that are there already stay. A running server is restarted, which disconnects all users.")]
+			alert.informativeText = [contents.list, contents.effects, String(localized: "All of this replaces what the server has now. Nothing is deleted: what is replaced goes to a folder with the date. Shared files that are there already stay. A running server is restarted, which disconnects all users.")]
 				.joined(separator: "\n\n")
 			buttons = [String(localized: "Cancel"), String(localized: "Restore Server")]
 		}
@@ -183,7 +183,7 @@ final class AlertPrompter: Prompter {
 	}
 
 	static func backupNotice(_ outcome: ServerBackup.Outcome) -> NSAlert {
-		let leftOut = String(localized: "Shared files that are not in it, because they are links or aliases or can’t be read: \(outcome.leftOut.formatted())")
+		let leftOut = String(localized: "Shared files that are not in it, because they are links or aliases, can’t be read or have names that begin with “._”: \(outcome.leftOut.formatted())")
 
 		return notice(String(localized: "The backup is finished"), ([paths(of: [outcome.url])] + (outcome.leftOut > 0 ? [leftOut] : [])
 			+ [String(localized: "Keep it in a safe place: it has the password hashes of all accounts and the private key of the server.")])
@@ -335,6 +335,17 @@ private extension ServerRestore.Contents {
 			String(localized: "Bans: \(number(counts.bans))"),
 			includesFiles ? String(localized: "Shared files: are in the backup") : String(localized: "Shared files: are not in the backup"),
 			String(localized: "Shared folder afterwards: \((filesPath as NSString).abbreviatingWithTildeInPath)"),
+		] as [String?]).compactMap { $0 }.joined(separator: "\n")
+	}
+
+	/// Who can reach what afterwards. The addresses are from the backup, and must not push everything else out of sight.
+	var effects: String {
+		let trackers = newTrackers.prefix(3).map { $0.count > 60 ? $0.prefix(60) + "…" : $0 } + (newTrackers.count > 3 ? ["…"] : [])
+
+		return ([
+			String(localized: "The accounts of the backup can then use the shared folder, each with its rights."),
+			trackers.isEmpty ? nil : String(localized: "Unlike now, the server will announce itself to trackers: \(trackers.joined(separator: ", "))"),
+			isNewInLocalNetwork ? String(localized: "Unlike now, the server will announce itself in the local network.") : nil,
 		] as [String?]).compactMap { $0 }.joined(separator: "\n")
 	}
 }

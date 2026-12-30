@@ -42,6 +42,42 @@ final class RestoredPlacesTests: RestoreTestCase {
 		_ = try await look(model, password: "secret")
 	}
 
+	/// Paths that somebody has written by hand, and that the server understands.
+	func testUnusualSpelling() async throws {
+		_ = try await makeServer()
+
+		let config = try config(), files = FileManager.default
+		let settings = ["users": "./users", "database": "./db//database", "picture folder": "media/pictures/", "groups": path("") + "//more/./groups"]
+
+		for (key, value) in settings {
+			let place = path(value)
+
+			try files.createDirectory(atPath: (place as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+
+			if key != "users" { try files.moveItem(atPath: path(config.string(forKey: key)), toPath: place) }
+
+			config.setString(value, forKey: key)
+		}
+
+		try config.save()
+
+		let before = try contents().keys.filter { $0.hasPrefix("db/") || $0.hasPrefix("media/") || $0.hasPrefix("more/") }.sorted()
+
+		XCTAssertGreaterThan(before.count, 3)
+		try backUp()
+		_ = try restore()
+
+		for (key, value) in settings {
+			XCTAssertEqual(try self.config().string(forKey: key), value, key)
+		}
+
+		XCTAssertEqual(try contents().keys.filter { $0.hasPrefix("db/") || $0.hasPrefix("media/") || $0.hasPrefix("more/") }.sorted(), before)
+
+		for name in ["database", "pictures", "groups"] {
+			XCTAssertFalse(files.fileExists(atPath: path(name)), name)
+		}
+	}
+
 	/// Settings that would replace, share or overwrite something else.
 	func testHarmfulSettings() async throws {
 		_ = try await makeServer()

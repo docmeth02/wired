@@ -37,6 +37,11 @@ enum ServerDatabase {
 		read(path) { $0("PRAGMA user_version").flatMap { Int($0) } }
 	}
 
+	/// Whether the server has created its tables.
+	static func isComplete(at path: String) -> Bool {
+		read(path) { $0("SELECT identifier FROM store") } != nil
+	}
+
 	/// By which the server knows its folders for pictures again. A database that has never had one has none.
 	static func markOfPictures(at path: String) -> String? {
 		read(path) { $0("SELECT pictures FROM store") }

@@ -191,13 +191,13 @@ final class BackupTests: ServerAppTestCase {
 		try URL.writeBookmarkData(secret.bookmarkData(options: .suitableForBookmarkFile), to: files.appending(path: "Alias"))
 		XCTAssertTrue(Files.isAlias(files.path + "/Alias"))
 
-		for name in ["Text.txt", "._Text.txt"] {
+		for name in ["Text.txt", "._Text.txt", "._Other.txt"] {
 			try Data("text".utf8).write(to: files.appending(path: name))
 		}
 
 		let outcome = try backUp(includesFiles: true)
 
-		XCTAssertEqual(outcome.leftOut, 1)
+		XCTAssertEqual(outcome.leftOut, 3)
 		XCTAssertEqual(try names(in: outcome.url.appending(path: "files")), ["Drop Box", "Text.txt", "Uploads"])
 	}
 
@@ -229,6 +229,79 @@ final class BackupTests: ServerAppTestCase {
 		try files.createSymbolicLink(atPath: folder, withDestinationPath: other)
 		try expectRefusal(".wired")
 		XCTAssertNoThrow(try backUp())
+	}
+
+	/// They are left out like other files that disappear. What was in a drop box is never in a backup without its type.
+	func testFoldersThatChangeMeanwhile() async throws {
+		_ = try await openModel()
+
+		let files = path("files"), box = files + "/Drop Box", type = box + "/.wired/type", manager = FileManager.default
+
+		try Data("private".utf8).write(to: URL(filePath: box + "/Private.txt"))
+
+		/// At the first moment after the shared files were looked for, or when the type is copied.
+		func backUp(_ name: String, isTypeCopied: Bool = false, _ change: @escaping () throws -> Void) throws -> ServerBackup.Outcome {
+			let progress = Progress(), copy = backups.path + "/\(name).wiredbackup.incomplete/files/Drop Box/.wired/type"
+			nonisolated(unsafe) let change = change
+			nonisolated(unsafe) var result: Result<Void, any Error>?
+			let observation = progress.observe(\.completedUnitCount) { _, _ in
+				if result == nil, !isTypeCopied || Files.exists(copy) { result = Result { try change() } }
+			}
+
+			defer { observation.invalidate() }
+
+			let outcome = try self.backUp(name, includesFiles: true, progress: progress)
+
+			try XCTUnwrap(result).get()
+
+			return outcome
+		}
+
+		func copies(_ outcome: ServerBackup.Outcome) throws -> [String] {
+			try manager.subpathsOfDirectory(atPath: outcome.url.path + "/files").filter { $0.hasPrefix("Drop Box/") }.sorted()
+		}
+
+		for isTypeCopied in [false, true] {
+			let outcome = try backUp("Moved \(isTypeCopied)", isTypeCopied: isTypeCopied) { try manager.moveItem(atPath: box, toPath: self.folder.path + "/Moved") }
+
+			XCTAssertFalse(try copies(outcome).contains("Drop Box/Private.txt"))
+			// The attributes of both folders are missing as well.
+			XCTAssertEqual(outcome.leftOut, isTypeCopied ? 3 : 4)
+			try manager.moveItem(atPath: folder.path + "/Moved", toPath: box)
+		}
+
+		// A plain folder from now on.
+		let outcome = try backUp("Plain") { try manager.removeItem(atPath: type) }
+
+		XCTAssertEqual(outcome.leftOut, 1)
+		XCTAssertEqual(try copies(outcome), ["Drop Box/.wired", "Drop Box/Private.txt"])
+	}
+
+	/// The file is there before its tables.
+	func testDatabaseOfNewServer() async throws {
+		let model = try await openModel()
+
+		try await start(model)
+
+		let config = try WCConfig(contentsOfFile: path("etc/wired.conf")), complete = folder.appending(path: "Complete").path, new = path("new")
+
+		try ServerDatabase.copy(path("database"), to: complete)
+		try Data().write(to: URL(filePath: new))
+		config.setString("new", forKey: "database")
+		try config.save()
+
+		let change = Task.detached {
+			try await Task.sleep(for: .seconds(1))
+
+			return rename(complete, new)
+		}
+		let url = backups.appending(path: "New.wiredbackup")
+		let outcome = try await Task.detached { try ServerBackup(url: url, includesFiles: false, progress: Progress()).write() }.value
+
+		let result = try await change.value
+
+		XCTAssertEqual(result, 0)
+		XCTAssertEqual(try query("PRAGMA integrity_check", at: outcome.url.path + "/database"), "ok")
 	}
 
 	/// A backup without them must not look complete. A server that has none doesn't need the folder.
@@ -479,6 +552,20 @@ final class BackupTests: ServerAppTestCase {
 		try config.save()
 		XCTAssertEqual(try ServerBackup(url: backups.appending(path: "Empty.wiredbackup"), includesFiles: true, progress: Progress()).write().leftOut, 0)
 		XCTAssertEqual(try names(in: backups.appending(path: "Empty.wiredbackup/files")), [])
+
+		// The system keeps their attributes in files of their own there, which nobody misses.
+		for name in ["Text.txt", "._Other.txt"] {
+			try Data("text".utf8).write(to: shared.appending(path: name))
+		}
+
+		XCTAssertEqual(setxattr(shared.path + "/Text.txt", "com.example.test", "value", 5, 0, 0), 0)
+		XCTAssertTrue(Files.exists(shared.path + "/._Text.txt"))
+
+		let outcome = try ServerBackup(url: backups.appending(path: "Attributes.wiredbackup"), includesFiles: true, progress: Progress()).write()
+
+		XCTAssertEqual(outcome.leftOut, 1)
+		XCTAssertEqual(try names(in: outcome.url.appending(path: "files")), ["Text.txt"])
+		XCTAssertEqual(getxattr(outcome.url.path + "/files/Text.txt", "com.example.test", nil, 0, 0, 0), 5)
 		config.setString("files", forKey: "files")
 		try config.save()
 

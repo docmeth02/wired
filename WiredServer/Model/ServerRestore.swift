@@ -14,6 +14,9 @@ struct ServerRestore: Sendable {
 		let includesFiles: Bool
 		/// The folder that is shared afterwards.
 		let filesPath: String
+		/// Where the server announces itself afterwards, and doesn't do so now.
+		var newTrackers: [String] = []
+		var isNewInLocalNetwork = false
 	}
 
 	let contents: Contents
@@ -63,13 +66,14 @@ struct ServerRestore: Sendable {
 		}
 
 		let settings = try BackupSettings(reader.data(of: reader.entry(of: .settings)!))
-		let plan = try RestorePlan(reader, settings: settings, mark: mark, server: ServerFiles(), filesPath: nil)
+		let server = try ServerFiles(), plan = try RestorePlan(reader, settings: settings, mark: mark, server: server, filesPath: nil)
 
 		self.reader = reader
 		self.settings = settings
 		contents = Contents(name: plan.config.string(forKey: "name"), date: reader.date, version: reader.version,
 			counts: ServerFiles.counts(users: path(of: .users), groups: path(of: .groups), banlist: path(of: .banlist), database: database),
-			includesFiles: reader.includesFiles, filesPath: plan.filesPath)
+			includesFiles: reader.includesFiles, filesPath: plan.filesPath,
+			newTrackers: plan.newTrackers(server: server), isNewInLocalNetwork: plan.isNewInLocalNetwork(server: server))
 
 		try plan.checkConfig(in: folder)
 		try plan.checkSpace()
