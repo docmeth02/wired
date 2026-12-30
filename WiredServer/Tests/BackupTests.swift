@@ -229,7 +229,13 @@ final class BackupTests: ServerAppTestCase {
 			try Data(count: 100_000).write(to: URL(filePath: path("files/\(index)")))
 		}
 
-		for limit in [0, 1, 5_000_000, 15_000_000] as [Int64] {
+		let whole = Progress()
+
+		_ = try backUp(includesFiles: true, progress: whole)
+		try FileManager.default.removeItem(at: backups.appending(path: "Test.wiredbackup"))
+
+		// At last when everything is copied, and only the list is missing.
+		for limit in [0, 1, 5_000_000, 15_000_000, whole.completedUnitCount - 1] {
 			let progress = Progress()
 			let observation = progress.observe(\.completedUnitCount) { progress, _ in
 				if progress.completedUnitCount > limit { progress.cancel() }

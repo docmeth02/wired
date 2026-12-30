@@ -62,6 +62,11 @@ struct ServerBackup: Sendable {
 		do {
 			let leftOut = try write(to: folder, server, sources, shared)
 
+			// From now on, it is quick.
+			progress.isCancellable = false
+
+			if progress.isCancelled { throw CancellationError() }
+
 			try Self.replace(path, with: folder)
 
 			return Outcome(url: url, leftOut: leftOut)
