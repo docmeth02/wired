@@ -389,6 +389,8 @@ final class Pictures {
 
 	/// Keeps a picture that the user has just sent, so that it is not loaded back.
 	func add(_ picture: Picture, content: ShownPicture) {
+		received([picture])
+
 		let picture = self.picture(picture, of: nil)
 
 		picture.state = .shown(content)

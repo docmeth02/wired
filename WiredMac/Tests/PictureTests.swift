@@ -305,6 +305,55 @@ final class PictureTests: ViewTestCase {
 		window.contentView = NSView()
 	}
 
+	/// Somebody sends the same file again, which has the same number as before.
+	func testSamePictureAfterReset() async throws {
+		let server = try await startServer(.wired), photo = try TestPicture.photo(.png)
+		let admin = try await logIn("Alex", to: server, login: "admin"), other = try await logIn("Zoe", to: server, login: "admin"), sessions = [admin, other]
+
+		try await add([photo], to: admin.publicChat.pictures, of: admin)
+		admin.submit("", in: admin.publicChat)
+		try await wait { self.line(admin) != nil && self.line(other) != nil }
+
+		let old = try picture(admin).picture
+
+		for session in sessions {
+			session.settings.reconnectsAutomatically = true
+			session.boards.delay = .milliseconds(50)
+			session.shownPage = .boards
+		}
+
+		try await server.order("reset")
+		try await wait { sessions.allSatisfy { $0.isConnected && $0.connectionCount == 2 && $0.boards.isLoaded && $0.canSendPictures } }
+		try await admin.boards.save(BoardChanges(name: "Boats"), of: nil)
+
+		let board = try XCTUnwrap(admin.boards.boards.first { $0.board.name == "Boats" })
+
+		try await wait { board.start != nil && other.boards.boards.contains { $0.board.name == "Boats" } }
+
+		let otherBoard = try XCTUnwrap(other.boards.boards.first { $0.board.name == "Boats" })
+
+		other.boards.select(otherBoard.id)
+		try await add([photo], to: admin.boards.pictures(for: board), of: admin)
+		admin.boards.setDraft(Boards.Draft(title: "", text: ""), for: board)
+
+		let isPosted = try await admin.boards.post(in: board)
+
+		XCTAssertTrue(isPosted)
+		try await wait { otherBoard.topics.count == 1 }
+
+		let entry = otherBoard.topics[0].first, own = admin.pictures.picture(entry.pictures[0], of: entry.id), new = other.pictures.picture(entry.pictures[0], of: entry.id)
+
+		XCTAssertEqual(entry.pictures[0], old)
+		XCTAssertNotNil(own.shown)
+		XCTAssertTrue(isWaiting(new))
+		other.pictures.appear(new)
+		try await wait { new.shown != nil }
+
+		// It is kept for this data, and not beside it.
+		try await server.order("reset")
+		try await wait { self.problem(own) == .gone && self.problem(new) == .gone }
+	}
+
 	/// Messages stay when the server has other data, but not what their numbers mean.
 	func testNewStoreWithMessages() async throws {
 		var store = "a"
