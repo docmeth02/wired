@@ -31,7 +31,9 @@
 #import "WCAccounts.h"
 #import "WCCertificate.h"
 #import "WCConfig.h"
+#import "WCError.h"
 #import "WCSettings.h"
+#import <sys/param.h>
 #import <grp.h>
 
 #define WCCertificateKeyBits		2048
@@ -169,7 +171,7 @@
 /* The old configuration may name files anywhere; the new one must not use, let alone change, the originals */
 + (BOOL)_importFilesOfConfig:(WCConfig *)config fromPath:(NSString *)path error:(NSError **)error {
 	NSDictionary	*names;
-	NSString		*key, *name, *value, *source;
+	NSString		*key, *name, *value, *source, *folder;
 	WCCertificate	*certificate;
 	
 	names = [NSDictionary dictionaryWithObjectsAndKeys:
@@ -193,8 +195,20 @@
 		source = [value hasPrefix:@"/"] ? value : [path stringByAppendingPathComponent:value];
 		[config setString:name forKey:key];
 		
-		if(![[NSFileManager defaultManager] fileExistsAtPath:source])
-			continue;
+		if(![[NSFileManager defaultManager] fileExistsAtPath:source]) {
+			folder = [self missingFolderOfPath:source outsideFolder:path];
+			
+			if(!folder)
+				continue;
+			
+			if(error) {
+				*error = WCErrorWithDescription(
+					[NSString stringWithFormat:NSLocalizedString(@"The folder \"%@\" is missing or empty", @"Import error (path)"), folder],
+					NSLocalizedString(@"The existing server has files there, so nothing was imported. If the folder is on a volume that is not connected, connect it and open the application again.", @"Import error description"));
+			}
+			
+			return NO;
+		}
 		
 		/* The server rejects weak keys and creates a new certificate if there is none */
 		if([key isEqualToString:@"certificate"]) {
@@ -287,6 +301,41 @@
 
 
 #pragma mark -
+
+/* The folder without which nobody knows whether this file exists, or NULL. A volume may not be connected, and can leave an empty
+   folder where it is mounted. */
++ (NSString *)missingFolderOfPath:(NSString *)path outsideFolder:(NSString *)folder {
+	NSFileManager	*manager;
+	NSArray			*names;
+	NSString		*name, *parent, *target;
+	int				i;
+	
+	manager = [NSFileManager defaultManager];
+	
+	/* One that leads nowhere is not resolved otherwise */
+	for(i = 0; i < MAXSYMLINKS && (target = [manager destinationOfSymbolicLinkAtPath:path error:NULL]); i++)
+		path = [target hasPrefix:@"/"] ? target : [[path stringByDeletingLastPathComponent] stringByAppendingPathComponent:target];
+	
+	parent = [[path stringByDeletingLastPathComponent] stringByResolvingSymlinksInPath];
+	
+	if(![manager fileExistsAtPath:parent])
+		return parent;
+	
+	folder	= [folder stringByResolvingSymlinksInPath];
+	names	= [manager contentsOfDirectoryAtPath:parent error:NULL];
+	
+	if(!names || [manager fileExistsAtPath:path] || [parent isEqualToString:folder] || [parent hasPrefix:[folder stringByAppendingString:@"/"]])
+		return NULL;
+	
+	for(name in names) {
+		if(![name hasPrefix:@"."])
+			return NULL;
+	}
+	
+	return parent;
+}
+
+
 
 /* A file of a new server */
 + (NSString *)pathOfDefault:(NSString *)name {

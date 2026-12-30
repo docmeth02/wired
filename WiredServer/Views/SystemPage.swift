@@ -1,7 +1,7 @@
 import SwiftUI
 import WiredServerModel
 
-/// Starting at login, the data folder, the log, old clients and resets.
+/// Starting at login, the data folder, the log, old clients, backups and resets.
 struct SystemPage: View {
 	let model: ServerModel
 	@Bindable var config: ConfigModel
@@ -46,6 +46,7 @@ struct SystemPage: View {
 			.disabled(!config.isRead)
 
 			// Also for settings that can't be read.
+			BackupSection(model: model)
 			ResetSection(model: model)
 		}
 		.formStyle(.grouped)

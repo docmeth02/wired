@@ -292,6 +292,8 @@ What Wired Classic Server has replaced, in folders with the date. While it does 
 does not start: some files may be new and others old. If the application was interrupted, it puts the files back when it is opened again.
 .Pp
 Without the application, for example if the folder was copied to another computer, do this by hand while the server is stopped. "Moved Files.plist" in the folder lists each file with its place as "path" and its name in the folder as "savedPath". Move those that are in the folder back to their places, and what is there now somewhere else. A file that was on another volume is beside its place, with the date in its name. A file that is in the folder but not in the list is only a copy. Then remove ".unfinished" from the name of the folder.
+.Pp
+With ".prepared" or ".replaced" at the end of the name, all files belong together, and the application only has to start the server again.
 .It Pa wired.status
 A status file for the daemon. It is written to periodically, and is used by
 .Xr wiredctl 8

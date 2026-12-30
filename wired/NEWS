@@ -104,6 +104,9 @@ NEWS
   groups of a new server, or to a new server altogether, also if nobody can log in
   as administrator any more. The shared files stay as they are, and what is
   replaced is kept in the folder "Replaced Files"
+- Wired Classic Server can back up the whole server, also while it runs and with
+  the shared files, and restore it, also on another Mac. docs/backup.md has the
+  format
 - Replace what is not valid UTF-8 in commands, names of files and stored data,
   as it made the original client discard the messages of others
 - Give everybody the intended time to log in and to send a command, also if the

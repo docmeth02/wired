@@ -7,35 +7,7 @@ import XCTest
 
 /// What a reset replaces, what it keeps, and that nothing is lost.
 final class ResetTests: ServerAppTestCase {
-	/// What `session.py` finds.
-	private struct Found: Decodable, Equatable {
-		var chat: [String]
-		var ownsChat: Bool
-		var boards: [String]
-		var boardsOfGuests: [String]
-	}
-
 	private static let noPassword = "admin:::1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:0:0:0:0:1"
-
-	@discardableResult
-	private func runSession(_ action: String, _ model: ServerModel, password: String = "secret", line: UInt = #line) async throws -> Data {
-		let environment = ProcessInfo.processInfo.environment
-		let process = Process()
-		let output = Pipe()
-
-		process.executableURL = URL(filePath: try XCTUnwrap(environment["PYTHON"], "run this with ctest"))
-		process.arguments = [try XCTUnwrap(environment["WIRED_SERVER_SOURCES"]) + "/Tests/session.py", model.config.port, password, action]
-		process.standardOutput = output
-		try process.run()
-		try await wait { !process.isRunning }
-		XCTAssertEqual(process.terminationStatus, 0, line: line)
-
-		return output.fileHandleForReading.availableData
-	}
-
-	private func look(_ model: ServerModel, password: String = "new password", line: UInt = #line) async throws -> Found {
-		try JSONDecoder().decode(Found.self, from: await runSession("look", model, password: password, line: line))
-	}
 
 	private func reset(_ model: ServerModel, _ kind: ServerReset.Kind) async throws -> ServerReset.Contents {
 		let count = prompter.questions.count
@@ -58,11 +30,6 @@ final class ResetTests: ServerAppTestCase {
 		return contents
 	}
 
-	private func stop(_ model: ServerModel) async throws {
-		model.startOrStop()
-		try await wait { model.progress == nil && !model.status.isRunning }
-	}
-
 	/// The folder with what was replaced last.
 	private func replacedFolder(line: UInt = #line) throws -> URL {
 		let url = try XCTUnwrap(prompter.replaced.last?.first, "\(prompter.errors)", line: line)
@@ -73,24 +40,6 @@ final class ResetTests: ServerAppTestCase {
 		XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o700, line: line)
 
 		return url
-	}
-
-	private func identity(of name: String, in file: String) -> String? {
-		file.split(separator: "\n").first { $0.hasPrefix(name + ":") }?.split(separator: ":").first { $0.hasPrefix("id=") }.map(String.init)
-	}
-
-	private func query(_ statement: String, at path: String) throws -> String {
-		let process = Process()
-		let output = Pipe()
-
-		process.executableURL = URL(filePath: "/usr/bin/sqlite3")
-		process.arguments = ["file:\(path.replacing(" ", with: "%20"))?immutable=1", statement]
-		process.standardOutput = output
-		try process.run()
-		process.waitUntilExit()
-		XCTAssertEqual(process.terminationStatus, 0)
-
-		return String(decoding: output.fileHandleForReading.availableData, as: UTF8.self).trimmingCharacters(in: .newlines)
 	}
 
 	/// The administrator has lost the password and the privileges. The server runs meanwhile.
@@ -328,7 +277,7 @@ final class ResetTests: ServerAppTestCase {
 		XCTAssertTrue(prompter.replaced.isEmpty)
 		XCTAssertTrue(WCServer.shared().isRunning(), "it goes on as before")
 		XCTAssertEqual(try contents().filter { $0.key.wholeMatch(of: ownFiles) == nil }, before)
-		XCTAssertFalse(ServerReset.isUnfinished)
+		XCTAssertFalse(FileExchange.isUnfinished)
 	}
 
 	/// A server with a chat that is older than it would be kept with the default settings, and everything else.
@@ -373,15 +322,15 @@ final class ResetTests: ServerAppTestCase {
 			var step = 0, isLast = false
 
 			while !isLast {
-				let folder = try reset.createFolder()
+				let folder = try FileExchange.createFolder()
 				let moves = try reset.prepare(in: folder, password: "new password")
 
-				XCTAssertTrue(ServerReset.isUnfinished)
+				XCTAssertTrue(FileExchange.isUnfinished)
 				isLast = try carryOut(moves, steps: step, in: folder)
 				XCTAssertTrue(FileManager.default.fileExists(atPath: path("etc/wired.conf")), "\(kind), step \(step)")
 
 				if step.isMultiple(of: 2) {
-					try ServerReset.undo(folder, keepsNewFiles: false)
+					try FileExchange.undo(folder, keepsNewFiles: false)
 				} else {
 					XCTAssertThrowsError(try WCServer.shared().start()) { error in
 						XCTAssertTrue((error as NSError).localizedRecoverySuggestion?.contains("A reset of this server was interrupted") == true, "\(error)")
@@ -389,7 +338,7 @@ final class ResetTests: ServerAppTestCase {
 					try await openAgain()
 				}
 
-				XCTAssertFalse(ServerReset.isUnfinished)
+				XCTAssertFalse(FileExchange.isUnfinished)
 				XCTAssertEqual(try contentsWithoutLogs(), before, "\(kind), step \(step)")
 				step += 1
 			}
@@ -412,7 +361,7 @@ final class ResetTests: ServerAppTestCase {
 			var step = 0, isLast = false
 
 			while !isLast {
-				let folder = try reset.createFolder()
+				let folder = try FileExchange.createFolder()
 				let moves = try reset.prepare(in: folder, password: "new password")
 
 				isLast = try carryOut(moves, steps: step, in: folder)
@@ -443,13 +392,13 @@ final class ResetTests: ServerAppTestCase {
 	}
 
 	/// Two steps for each file that is replaced: first it gets a second name. Returns whether these were all steps.
-	private func carryOut(_ moves: [ServerReset.Move], steps: Int, in folder: URL) throws -> Bool {
+	private func carryOut(_ moves: [FileExchange.Move], steps: Int, in folder: URL) throws -> Bool {
 		for move in moves.prefix(steps / 2) {
-			try ServerReset.carryOut(move, in: folder)
+			try FileExchange.carryOut(move, in: folder)
 		}
 
 		if !steps.isMultiple(of: 2), steps / 2 < moves.count, let savedPath = moves[steps / 2].savedPath, moves[steps / 2].newPath != nil {
-			link(ServerReset.absolutePath(moves[steps / 2].path), folder.appending(path: savedPath).path)
+			link(FileExchange.absolutePath(moves[steps / 2].path), folder.appending(path: savedPath).path)
 		}
 
 		return steps / 2 >= moves.count
@@ -472,10 +421,10 @@ final class ResetTests: ServerAppTestCase {
 
 		let before = try contents()
 		let reset = try ServerReset(.server)
-		let folder = try reset.createFolder()
+		let folder = try FileExchange.createFolder()
 
 		for move in try reset.prepare(in: folder, password: "new password", wasRunning: true) {
-			try ServerReset.carryOut(move, in: folder)
+			try FileExchange.carryOut(move, in: folder)
 		}
 
 		execute("PRAGMA journal_mode = WAL; CREATE TABLE new (id)", at: path("database"))
@@ -530,10 +479,10 @@ final class ResetTests: ServerAppTestCase {
 		let before = try contentsWithoutLogs()
 		let database = try Data(contentsOf: volume.appending(path: "database"))
 		let reset = try ServerReset(.server)
-		let unfinishedFolder = try reset.createFolder()
+		let unfinishedFolder = try FileExchange.createFolder()
 
 		for move in try reset.prepare(in: unfinishedFolder, password: "new password") {
-			try ServerReset.carryOut(move, in: unfinishedFolder)
+			try FileExchange.carryOut(move, in: unfinishedFolder)
 		}
 
 		XCTAssertFalse(FileManager.default.fileExists(atPath: volume.appending(path: "database").path))
@@ -545,7 +494,7 @@ final class ResetTests: ServerAppTestCase {
 		// First, there is an empty folder in its place, then nothing.
 		prompter.onRecoveryError = { [prompter] in
 			XCTAssertTrue(prompter.recoveryErrors.last?.localizedRecoverySuggestion?.contains("“\(volume.path)” is missing") == true, "\(prompter.recoveryErrors)")
-			XCTAssertTrue(ServerReset.isUnfinished)
+			XCTAssertTrue(FileExchange.isUnfinished)
 
 			do {
 				XCTAssertEqual(try self.contentsWithoutLogs(), interrupted)
@@ -574,19 +523,11 @@ final class ResetTests: ServerAppTestCase {
 		rmdir(volume.path)
 		XCTAssertNoThrow(try ServerReset(.settings))
 		XCTAssertThrowsError(try ServerReset(.server)) { XCTAssertEqual($0.localizedDescription, "The folder “\(volume.path)” is missing") }
-	}
 
-	private func hdiutil(_ arguments: String...) throws {
-		let process = Process()
-
-		process.executableURL = URL(filePath: "/usr/bin/hdiutil")
-		process.arguments = arguments + ["-quiet"]
-		try process.run()
-		process.waitUntilExit()
-
-		guard process.terminationStatus == 0 else {
-			throw WCErrorWithDescription("hdiutil \(arguments.joined(separator: " ")) failed", "")
-		}
+		// It can leave the empty folder where it was.
+		try FileManager.default.createDirectory(at: volume, withIntermediateDirectories: true)
+		XCTAssertNoThrow(try ServerReset(.settings))
+		XCTAssertThrowsError(try ServerReset(.server)) { XCTAssertEqual($0.localizedDescription, "The folder “\(volume.path)” is empty") }
 	}
 
 	/// A server that was switched off stays off, unless the system would have started it at a login since.
@@ -599,7 +540,7 @@ final class ResetTests: ServerAppTestCase {
 		defer { model.config.setStartsAtLogin(false) }
 
 		for isRestarted in [false, true] {
-			let folder = try ServerReset(.settings).createFolder()
+			let folder = try FileExchange.createFolder()
 
 			_ = try ServerReset(.settings).prepare(in: folder)
 
@@ -617,6 +558,97 @@ final class ResetTests: ServerAppTestCase {
 		}
 	}
 
+	/// The data folder as it is now takes the place of the one at the end, as if the computer had crashed.
+	private func crash(with snapshot: URL) async throws {
+		if WCServer.shared().isRunning() {
+			try WCServer.shared().stop()
+		}
+
+		try FileManager.default.removeItem(atPath: path(""))
+		try FileManager.default.moveItem(atPath: snapshot.path, toPath: path(""))
+		XCTAssertFalse(WCServer.shared().isRunning())
+	}
+
+	/// The application is killed when it has just stopped the server, or before it starts it again.
+	func testServerThatWasStopped() async throws {
+		let model = try await openModel()
+		let snapshot = folder.appending(path: "Snapshot"), data = URL(filePath: path(""))
+
+		try await start(model)
+
+		let users = read("users")
+		let outcome = FileExchange.perform { _, _ in
+			XCTAssertFalse(WCServer.shared().isRunning())
+			try FileManager.default.copyItem(at: data, to: snapshot)
+
+			throw WCErrorWithDescription("Killed", "")
+		}
+
+		XCTAssertEqual(outcome.errors.map(\.localizedDescription), ["Killed"])
+		XCTAssertFalse(outcome.isStuck)
+		XCTAssertTrue(WCServer.shared().isRunning())
+		XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: path("Replaced Files")), [])
+		try await crash(with: snapshot)
+		try await openAgain()
+		XCTAssertTrue(WCServer.shared().isRunning())
+		XCTAssertEqual(read("users"), users)
+
+		// The server takes a moment to start, and until then the name of the folder says so.
+		let folders = path("Replaced Files")
+		let copying = Task.detached {
+			while !Task.isCancelled {
+				if try FileManager.default.contentsOfDirectory(atPath: folders).contains(where: { $0.hasSuffix(".replaced") }) {
+					XCTAssertFalse(WCServer.shared().isRunning())
+					try FileManager.default.copyItem(at: data, to: snapshot)
+
+					return
+				}
+
+				usleep(1000)
+			}
+		}
+
+		XCTAssertEqual(ServerReset.perform(.accounts, password: "new password").errors.count, 0)
+		copying.cancel()
+		try await copying.value
+		XCTAssertFalse(FileExchange.isUnfinished)
+
+		let count = prompter.replaced.count, recoveries = prompter.recoveries.count
+
+		try await crash(with: snapshot)
+		XCTAssertTrue(FileExchange.isUnfinished)
+
+		let newModel = makeModel()
+
+		newModel.open()
+		try await wait { newModel.isLoaded }
+		XCTAssertTrue(WCServer.shared().isRunning())
+		XCTAssertFalse(FileExchange.isUnfinished)
+		XCTAssertEqual(prompter.replaced.count, count + 1)
+		XCTAssertEqual(prompter.recoveries.count, recoveries)
+		XCTAssertNotEqual(read("users"), users)
+		XCTAssertEqual(try String(contentsOf: replacedFolder().appending(path: "users"), encoding: .utf8), users)
+	}
+
+	/// Everything was put back, or nothing moved yet. What the server has written since stays.
+	func testServerThatWasNotStartedAgain() async throws {
+		_ = try await makeOldServer()
+
+		let unfinishedFolder = try FileExchange.createFolder()
+
+		_ = try ServerReset(.server).prepare(in: unfinishedFolder, password: "new password", wasRunning: true)
+		try write("10.1.2.3\n", to: "banlist")
+		try FileManager.default.moveItem(at: unfinishedFolder, to: unfinishedFolder.deletingPathExtension().appendingPathExtension("prepared"))
+
+		let users = read("users")
+
+		try await openAgain()
+		XCTAssertTrue(WCServer.shared().isRunning())
+		XCTAssertEqual(read("banlist"), "10.1.2.3\n")
+		XCTAssertEqual(read("users"), users)
+		XCTAssertEqual(try contents().keys.filter { $0.contains(".new") || $0.contains(".unused") || $0.hasPrefix("Replaced Files") }, [])
+	}
+
 	/// Somebody without the application, or without a list that can be read, can do it by hand as in the guides.
 	func testRecoveryByHand() async throws {
 		_ = try await makeOldServer()
@@ -629,7 +661,7 @@ final class ResetTests: ServerAppTestCase {
 
 			for kind in ServerReset.Kind.allCases {
 				let reset = try ServerReset(kind)
-				let folder = try reset.createFolder()
+				let folder = try FileExchange.createFolder()
 				let moves = try reset.prepare(in: folder, password: "new password")
 
 				_ = try carryOut(moves, steps: moves.count, in: folder)
@@ -642,7 +674,7 @@ final class ResetTests: ServerAppTestCase {
 				try process.run()
 				process.waitUntilExit()
 				XCTAssertEqual(process.terminationStatus, 0)
-				XCTAssertFalse(ServerReset.isUnfinished)
+				XCTAssertFalse(FileExchange.isUnfinished)
 
 				let after = try contentsWithoutLogs()
 
@@ -652,13 +684,13 @@ final class ResetTests: ServerAppTestCase {
 			}
 		}
 
-		let folder = try ServerReset(.settings).createFolder()
+		let folder = try FileExchange.createFolder()
 
 		try "no list".write(to: folder.appending(path: "Moved Files.plist"), atomically: true, encoding: .utf8)
-		XCTAssertThrowsError(try ServerReset.recover()) { error in
+		XCTAssertThrowsError(try FileExchange.recover()) { error in
 			XCTAssertTrue((error as NSError).localizedRecoverySuggestion?.contains("by hand") == true, "\(error)")
 		}
-		XCTAssertTrue(ServerReset.isUnfinished)
+		XCTAssertTrue(FileExchange.isUnfinished)
 	}
 
 	/// The list still leads to the files if the folder has another path since.
@@ -667,10 +699,10 @@ final class ResetTests: ServerAppTestCase {
 
 		let before = try contentsWithoutLogs()
 		let reset = try ServerReset(.server)
-		let unfinishedFolder = try reset.createFolder()
+		let unfinishedFolder = try FileExchange.createFolder()
 
 		for move in try reset.prepare(in: unfinishedFolder, password: "new password") {
-			try ServerReset.carryOut(move, in: unfinishedFolder)
+			try FileExchange.carryOut(move, in: unfinishedFolder)
 		}
 
 		// The name is that of the launch agent of the test.
@@ -746,7 +778,7 @@ final class ResetTests: ServerAppTestCase {
 		try await stop(model)
 
 		// Files are not put back either.
-		let unfinishedFolder = try ServerReset(.settings).createFolder()
+		let unfinishedFolder = try FileExchange.createFolder()
 		let hiddenFolder = unfinishedFolder.deletingPathExtension()
 
 		try FileManager.default.moveItem(at: unfinishedFolder, to: hiddenFolder)
@@ -759,9 +791,9 @@ final class ResetTests: ServerAppTestCase {
 		let users = read("users")
 
 		try FileManager.default.moveItem(at: hiddenFolder, to: unfinishedFolder)
-		XCTAssertThrowsError(try ServerReset.recover())
-		XCTAssertTrue(ServerReset.isUnfinished)
-		try ServerReset.undo(unfinishedFolder, keepsNewFiles: false)
+		XCTAssertThrowsError(try FileExchange.recover())
+		XCTAssertTrue(FileExchange.isUnfinished)
+		try FileExchange.undo(unfinishedFolder, keepsNewFiles: false)
 
 		_ = try await reset(model, .accounts)
 		XCTAssertEqual(prompter.errors.count, 1)
@@ -789,19 +821,29 @@ final class ResetTests: ServerAppTestCase {
 		_ = try await makeOldServer()
 
 		let before = try contentsWithoutLogs()
-		let reset = try ServerReset(.settings)
-		let unfinishedFolder = try reset.createFolder()
 
-		for move in try reset.prepare(in: unfinishedFolder) {
-			try ServerReset.carryOut(move, in: unfinishedFolder)
+		// The new file has a second name, or the old one is in its place again.
+		for isBack in [false, true] {
+			let reset = try ServerReset(.settings)
+			let unfinishedFolder = try FileExchange.createFolder()
+
+			for move in try reset.prepare(in: unfinishedFolder) {
+				try FileExchange.carryOut(move, in: unfinishedFolder)
+			}
+
+			let unusedPath = path("etc/wired.conf \(unfinishedFolder.deletingPathExtension().lastPathComponent).unused")
+
+			XCTAssertEqual(link(path("etc/wired.conf"), unusedPath), 0)
+
+			if isBack {
+				XCTAssertEqual(rename(unfinishedFolder.appending(path: "wired.conf").path, path("etc/wired.conf")), 0)
+			}
+
+			try await openAgain()
+			XCTAssertEqual(try contentsWithoutLogs(), before)
+			XCTAssertEqual(prompter.recoveries.last?.map(\.path), [unusedPath])
+			try FileManager.default.removeItem(atPath: unusedPath)
 		}
-
-		let unusedPath = path("etc/wired.conf \(unfinishedFolder.deletingPathExtension().lastPathComponent).unused")
-
-		XCTAssertEqual(link(path("etc/wired.conf"), unusedPath), 0)
-		try await openAgain()
-		XCTAssertEqual(try contentsWithoutLogs(), before)
-		XCTAssertEqual(prompter.recoveries.last?.map(\.path), [unusedPath])
 	}
 
 	func testTwoCopiesOfTheApplication() async throws {
@@ -809,10 +851,10 @@ final class ResetTests: ServerAppTestCase {
 
 		prompter.agreesToResets = true
 
-		try ServerReset.withLock(waits: false) {
+		try FileExchange.withLock(waits: false) {
 			let outcome = ServerReset.perform(.settings)
 
-			XCTAssertEqual(outcome.errors.map(\.localizedDescription), ["The server is being reset already"])
+			XCTAssertEqual(outcome.errors.map(\.localizedDescription), ["The files of the server are in use"])
 			XCTAssertTrue(outcome.replaced.isEmpty)
 			XCTAssertFalse(outcome.isStuck)
 		}
@@ -821,12 +863,12 @@ final class ResetTests: ServerAppTestCase {
 		XCTAssertEqual(prompter.replaced.count, 1)
 
 		// The other one has crashed.
-		let folder = try ServerReset(.settings).createFolder()
+		let folder = try FileExchange.createFolder()
 		let outcome = ServerReset.perform(.settings)
 
-		XCTAssertEqual(outcome.errors.map(\.localizedDescription), ["A reset of the server was interrupted"])
+		XCTAssertEqual(outcome.errors.map(\.localizedDescription), ["The files of the server were not replaced completely"])
 		XCTAssertTrue(outcome.isStuck)
-		try ServerReset.undo(folder, keepsNewFiles: false)
+		try FileExchange.undo(folder, keepsNewFiles: false)
 	}
 
 	/// Whoever had no guests, or only with a password, must not have some that need none.
@@ -891,11 +933,11 @@ final class ResetTests: ServerAppTestCase {
 		try config.save()
 
 		let before = try contents()
-		let lostFolder = try ServerReset(.server).createFolder()
+		let lostFolder = try FileExchange.createFolder()
 
 		try "old".write(to: lostFolder.appending(path: "users"), atomically: true, encoding: .utf8)
-		XCTAssertNotNil(try ServerReset.recover())
-		XCTAssertNil(try ServerReset.recover())
+		XCTAssertNotNil(try FileExchange.recover())
+		XCTAssertNil(try FileExchange.recover())
 		XCTAssertEqual(try contents(of: path("Replaced Files")).values.map { String(decoding: $0, as: UTF8.self) }, ["old"])
 
 		_ = try await reset(model, .server)

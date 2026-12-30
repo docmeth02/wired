@@ -1,0 +1,166 @@
+import Foundation
+import WiredServerModel
+
+/// A backup that somebody has chosen. It may be damaged, or made to do harm, so nothing in it is used that is not in its list,
+/// and as its list says.
+struct BackupReader: Sendable {
+	struct Entry: Sendable {
+		let role: Backup.Role
+		/// In the backup.
+		let path: String
+		/// `nil` for a folder.
+		let contents: FileCopier.Contents?
+	}
+
+	/// Without links.
+	let folder: String
+	let date: Date
+	let version: String
+	let entries: [Entry]
+
+	/// What all versions of the list have.
+	private struct Header: Decodable {
+		let format: Int
+		let version: String?
+	}
+
+	init(_ url: URL) throws {
+		guard let folder = try? Files.realPath(url.path), let data = try? Data(contentsOf: URL(filePath: folder + "/" + Backup.listName)),
+			let header = try? PropertyListDecoder().decode(Header.self, from: data) else {
+			throw WCErrorWithDescription(String(localized: "“\(url.lastPathComponent)” is not a backup of Wired Classic Server"), Self.nothingChanged)
+		}
+
+		guard try header.format <= Backup.currentFormat && !Backup.isNewer(header.version ?? "0", than: Backup.serverVersion()) else {
+			throw WCErrorWithDescription(String(localized: "The backup is from a newer version of Wired Classic Server"),
+				String(localized: "Update the application first. Nothing was changed."))
+		}
+
+		guard let backup = try? PropertyListDecoder().decode(Backup.self, from: data), let entries = Self.entries(of: backup) else {
+			throw Self.damage(Backup.listName)
+		}
+
+		self.folder = folder
+		date = backup.date
+		version = backup.version
+		self.entries = entries
+	}
+
+	/// Whether there is a list, whatever is missing.
+	static func isBackup(_ path: String) -> Bool {
+		(try? PropertyListDecoder().decode(Header.self, from: Data(contentsOf: URL(filePath: path + "/" + Backup.listName)))) != nil
+	}
+
+	private static var nothingChanged: String { String(localized: "Nothing was changed.") }
+
+	static func damage(_ path: String) -> any Error {
+		WCErrorWithDescription(String(localized: "The backup is damaged"),
+			String(localized: "“\(path)” is not as it was when the backup was made. Nothing was changed. Choose another backup."))
+	}
+
+	/// `nil` if the list can't be from a backup.
+	private static func entries(of backup: Backup) -> [Entry]? {
+		var entries: [Entry] = [], paths: Set<String> = [], folders: Set<String> = [Backup.Role.pictures.name]
+
+		for file in backup.files {
+			guard let path = Backup.decoded(file.path), paths.insert(path).inserted, isPath(path, of: file.role),
+				!path.contains("/") || folders.contains((path as NSString).deletingLastPathComponent) else { return nil }
+
+			if let size = file.size, let checksum = file.sha256 {
+				guard path != Backup.Role.files.name else { return nil }
+
+				entries.append(Entry(role: file.role, path: path, contents: FileCopier.Contents(size: size, checksum: checksum)))
+			} else {
+				guard file.role == .files, file.size == nil, file.sha256 == nil else { return nil }
+
+				folders.insert(path)
+				entries.append(Entry(role: file.role, path: path, contents: nil))
+			}
+		}
+
+		let roles = entries.map(\.role).filter { !$0.isFolder }
+
+		// The sizes are added up later.
+		guard Set(roles).count == roles.count, ServerBackup.necessaryRoles.allSatisfy(roles.contains),
+			entries.reduce(0, { $0 + Double($1.contents?.size ?? 0) }) < 0x1p60 else { return nil }
+
+		return entries
+	}
+
+	private static func isPath(_ path: String, of role: Backup.Role) -> Bool {
+		switch role {
+		case .files: path == role.name || path.hasPrefix(role.name + "/")
+		case .pictures: path.hasPrefix(role.name + "/") && path.split(separator: "/").count == 2
+		case .banner: path.wholeMatch(of: /banner(\.[A-Za-z0-9]+)?/) != nil
+		default: path == role.name
+		}
+	}
+
+	// MARK: - What is in it
+
+	func entry(of role: Backup.Role) -> Entry? {
+		entries.first { $0.role == role && $0.contents != nil }
+	}
+
+	var includesFiles: Bool { entries.contains { $0.role == .files } }
+
+	/// In bytes.
+	func size(ofFiles isFile: Bool) -> UInt64 {
+		entries.reduce(0) { $0 + (($1.role == .files) == isFile ? $1.contents?.size ?? 0 : 0) }
+	}
+
+	func path(of entry: Entry) -> String {
+		folder + "/" + entry.path
+	}
+
+	/// The shared files can be very many. What is in them is compared when they are copied, before anything is replaced.
+	func check(_ copier: FileCopier) throws {
+		for entry in entries {
+			let path = path(of: entry)
+
+			if entry.role == .files {
+				var information = stat()
+
+				guard lstat(path, &information) == 0, information.st_mode & S_IFMT == (entry.contents == nil ? S_IFDIR : S_IFREG),
+					entry.contents.map({ $0.size == UInt64(information.st_size) }) ?? true else { throw Self.damage(entry.path) }
+			} else {
+				try compare(entry) { try copier.contents(of: path) }
+			}
+		}
+	}
+
+	func copy(_ entry: Entry, to newPath: String, _ copier: FileCopier) throws {
+		try compare(entry) {
+			try entry.role == .files ? copier.copyWithAttributes(path(of: entry), to: newPath) : copier.copyPrivately(path(of: entry), to: newPath)
+		}
+	}
+
+	/// All that are for a folder of the server.
+	func copyFolder(_ role: Backup.Role, to newPath: String, _ copier: FileCopier) throws {
+		let entries = entries.filter { $0.role == role && $0.path != role.name }
+
+		func newPlace(_ entry: Entry) -> String { newPath + entry.path.dropFirst(role.name.count) }
+
+		try FileManager.default.createDirectory(atPath: newPath, withIntermediateDirectories: false,
+			attributes: role == .files ? nil : [.posixPermissions: 0o700])
+
+		for entry in entries {
+			if entry.contents == nil {
+				try FileManager.default.createDirectory(atPath: newPlace(entry), withIntermediateDirectories: false)
+			} else {
+				try copy(entry, to: newPlace(entry), copier)
+			}
+		}
+
+		for entry in entries.reversed() where entry.contents == nil {
+			try copier.copyAttributes(ofFolder: path(of: entry), to: newPlace(entry))
+		}
+	}
+
+	private func compare(_ entry: Entry, _ read: () throws -> FileCopier.Contents) throws {
+		do {
+			guard try read() == entry.contents else { throw Self.damage(entry.path) }
+		} catch FileError.unreadable(path(of: entry), _) {
+			throw Self.damage(entry.path)
+		}
+	}
+}

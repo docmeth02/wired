@@ -1,0 +1,144 @@
+import Foundation
+import WiredServerModel
+
+/// What is needed to move files safely, and to find out where they are.
+enum Files {
+	/// A link stays one: what it leads to is replaced.
+	static func resolved(_ path: String) -> String {
+		(path as NSString).resolvingSymlinksInPath
+	}
+
+	/// Without any link. There must be something.
+	static func realPath(_ path: String) throws -> String {
+		guard let real = realpath(path, nil) else { throw FileError.unreadable(path, errno) }
+
+		defer { free(real) }
+
+		return String(cString: real)
+	}
+
+	static func exists(_ path: String) -> Bool {
+		var information = stat()
+
+		return lstat(path, &information) == 0
+	}
+
+	/// This path, with a number if there is something already.
+	static func freePath(_ path: String) -> String {
+		var freePath = path
+		var number = 2
+
+		while exists(freePath) {
+			freePath = "\(path) \(number)"
+			number += 1
+		}
+
+		return freePath
+	}
+
+	/// Files that are moved must be on the disk before, in case that the power fails.
+	static func synchronize(_ path: String) throws {
+		let descriptor = open(path, O_RDONLY | O_CLOEXEC)
+
+		defer { close(descriptor) }
+
+		guard descriptor >= 0, fcntl(descriptor, F_FULLFSYNC) == 0 || fsync(descriptor) == 0 else {
+			throw WCErrorWithDescription(String(localized: "Could not create “\(path)”"), String(cString: strerror(errno)))
+		}
+	}
+
+	/// Whether both are names of the same file.
+	static func isSame(_ path: String, _ otherPath: String) -> Bool {
+		var information = stat(), otherInformation = stat()
+
+		return lstat(path, &information) == 0 && lstat(otherPath, &otherInformation) == 0
+			&& information.st_dev == otherInformation.st_dev && information.st_ino == otherInformation.st_ino
+	}
+
+	static func volume(of path: String) -> dev_t? {
+		var information = stat()
+
+		return stat(path, &information) == 0 ? information.st_dev : nil
+	}
+
+	/// Whether it is this folder, or somewhere in it, whatever the name of the folder is. The path itself may not exist.
+	static func isInside(_ path: String, _ folder: String) -> Bool {
+		var information = stat(), folderInformation = stat()
+		var path = resolved(path)
+
+		guard stat(folder, &folderInformation) == 0 else { return path == folder || path.hasPrefix(folder + "/") }
+
+		while true {
+			if stat(path, &information) == 0, information.st_dev == folderInformation.st_dev, information.st_ino == folderInformation.st_ino {
+				return true
+			}
+
+			let parent = (path as NSString).deletingLastPathComponent
+
+			if parent == path || parent.isEmpty { return false }
+
+			path = parent
+		}
+	}
+
+	/// Never replaces anything.
+	static func rename(_ path: String, to newPath: String) throws {
+		if renamex_np(path, newPath, UInt32(RENAME_EXCL)) == 0 { return }
+
+		// Not every volume knows this.
+		if errno == ENOTSUP, !exists(newPath), Darwin.rename(path, newPath) == 0 { return }
+
+		throw moveError(path)
+	}
+
+	static func moveError(_ path: String) -> any Error {
+		let reason = String(cString: strerror(errno))
+
+		return WCErrorWithDescription(String(localized: "Could not move “\(path)”"), reason)
+	}
+
+	/// With everything in it, also if somebody has taken the permission to change it from themselves.
+	static func removeTree(_ path: String) throws {
+		if (try? FileManager.default.removeItem(atPath: path)) != nil || !exists(path) { return }
+
+		lchmod(path, 0o700)
+
+		for name in try FileManager.default.subpathsOfDirectory(atPath: path) {
+			var information = stat()
+
+			if lstat(path + "/" + name, &information) == 0, information.st_mode & S_IFMT == S_IFDIR {
+				chmod(path + "/" + name, 0o700)
+			}
+		}
+
+		do {
+			try FileManager.default.removeItem(atPath: path)
+		} catch {
+			throw WCErrorWithDescription(String(localized: "Could not delete “\(path)”"), error.localizedDescription)
+		}
+	}
+
+	/// Before something is written there. A volume that doesn't say how much is free finds out by itself.
+	static func checkSpace(for size: UInt64, at path: String) throws {
+		var information = statfs()
+
+		guard statfs(path, &information) == 0 else { return }
+
+		let available = information.f_bavail * UInt64(information.f_bsize)
+
+		guard size <= available else {
+			throw WCErrorWithDescription(String(localized: "There is not enough space in “\(path)”"),
+				String(localized: "\(formatted(size)) are needed, and \(formatted(available)) are free."))
+		}
+	}
+
+	static func formatted(_ size: UInt64) -> String {
+		Int64(clamping: size).formatted(.byteCount(style: .file))
+	}
+
+	/// Whether a copy from one folder to the other takes no space.
+	static func canClone(from path: String, to otherPath: String) -> Bool {
+		volume(of: path) == volume(of: otherPath)
+			&& (try? URL(filePath: path).resourceValues(forKeys: [.volumeSupportsFileCloningKey]))?.volumeSupportsFileCloning == true
+	}
+}

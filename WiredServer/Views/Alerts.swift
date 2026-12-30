@@ -12,7 +12,7 @@ final class AlertPrompter: Prompter {
 	/// Whether the Return key keeps things as they are, because too much would be lost.
 	private static func isCancelDefault(for question: Question) -> Bool {
 		switch question {
-		case .quitWithoutSaving, .reset: true
+		case .quitWithoutSaving, .reset, .restore: true
 		default: false
 		}
 	}
@@ -59,8 +59,28 @@ final class AlertPrompter: Prompter {
 		Self.recoveryFailure(error).runModal() == .alertFirstButtonReturn
 	}
 
-	func announceRecovery(unused urls: [URL], isRunning: Bool) {
-		if Self.recoveryNotice(unused: urls, isRunning: isRunning).runModal() == .alertSecondButtonReturn {
+	func announceRestore(replaced urls: [URL], filesPath: String) {
+		if Self.restoreNotice(replaced: urls, filesPath: filesPath).runModal() == .alertSecondButtonReturn {
+			NSWorkspace.shared.activateFileViewerSelecting(urls)
+		}
+	}
+
+	func placeForBackup(named name: String, sizeOfFiles: @escaping @Sendable () throws -> UInt64) async -> BackupPlace? {
+		await BackupPanels.placeForBackup(named: name, sizeOfFiles: sizeOfFiles)
+	}
+
+	func backupToRestore() async -> URL? {
+		await BackupPanels.backupToRestore()
+	}
+
+	func announceBackup(_ outcome: ServerBackup.Outcome) {
+		if Self.backupNotice(outcome).runModal() == .alertSecondButtonReturn {
+			NSWorkspace.shared.activateFileViewerSelecting([outcome.url])
+		}
+	}
+
+	func announceRecovery(unused urls: [URL], isRunning: Bool, isRestore: Bool) {
+		if Self.recoveryNotice(unused: urls, isRunning: isRunning, isRestore: isRestore).runModal() == .alertSecondButtonReturn {
 			NSWorkspace.shared.activateFileViewerSelecting(urls)
 		}
 	}
@@ -113,6 +133,12 @@ final class AlertPrompter: Prompter {
 			alert.informativeText = [kind.list(of: contents), kind.explanation(for: contents), String(localized: "Nothing is deleted: what is replaced goes to a folder with the date. The shared files are not touched. A running server is restarted, which disconnects all users.")]
 				.joined(separator: "\n\n")
 			buttons = [String(localized: "Cancel"), kind == .settings ? String(localized: "Restore") : String(localized: "Reset")]
+		case .restore(let contents):
+			alert.alertStyle = .critical
+			alert.messageText = String(localized: "Do you want to restore “\(contents.name)” from this backup?")
+			alert.informativeText = [contents.list, String(localized: "All of this replaces what the server has now. Nothing is deleted: what is replaced goes to a folder with the date. Shared files that are there already stay. A running server is restarted, which disconnects all users.")]
+				.joined(separator: "\n\n")
+			buttons = [String(localized: "Cancel"), String(localized: "Restore Server")]
 		}
 
 		buttons.forEach { alert.addButton(withTitle: $0) }
@@ -123,8 +149,9 @@ final class AlertPrompter: Prompter {
 			alert.window.contentView?.addSubview(EscapeKeyView(button: alert.buttons[0]))
 		}
 
-		if case .reset = question {
-			alert.buttons[1].hasDestructiveAction = true
+		switch question {
+		case .reset, .restore: alert.buttons[1].hasDestructiveAction = true
+		default: break
 		}
 
 		if buttons.last == String(localized: "Cancel") {
@@ -147,6 +174,22 @@ final class AlertPrompter: Prompter {
 		notice(String(localized: "The reset is finished"), String(localized: "What was replaced is here:\n\(paths(of: urls))"), of: urls)
 	}
 
+	static func restoreNotice(replaced urls: [URL], filesPath: String) -> NSAlert {
+		notice(String(localized: "The server is restored"), [
+			String(localized: "All users log in with the password that they had at the time of the backup."),
+			String(localized: "Shared folder: \((filesPath as NSString).abbreviatingWithTildeInPath)"),
+			String(localized: "What was replaced is here:\n\(paths(of: urls))"),
+		].joined(separator: "\n\n"), of: urls)
+	}
+
+	static func backupNotice(_ outcome: ServerBackup.Outcome) -> NSAlert {
+		let leftOut = String(localized: "Shared files that are not in it, because they are links or can’t be read: \(outcome.leftOut.formatted())")
+
+		return notice(String(localized: "The backup is finished"), ([paths(of: [outcome.url])] + (outcome.leftOut > 0 ? [leftOut] : [])
+			+ [String(localized: "Keep it in a safe place: it has the password hashes of all accounts and the private key of the server.")])
+			.joined(separator: "\n\n"), of: [outcome.url])
+	}
+
 	static func recoveryFailure(_ error: any Error) -> NSAlert {
 		let alert = NSAlert(error: error)
 
@@ -156,13 +199,13 @@ final class AlertPrompter: Prompter {
 		return alert
 	}
 
-	static func recoveryNotice(unused urls: [URL], isRunning: Bool) -> NSAlert {
+	static func recoveryNotice(unused urls: [URL], isRunning: Bool, isRestore: Bool = false) -> NSAlert {
 		let explanation = String(localized: "The application or the Mac stopped before it was finished. The files were put back, and everything is as it was before.")
 		let unused = String(localized: "What the server wrote meanwhile is not used, but still here:\n\(paths(of: urls))")
 
 		let state = isRunning ? String(localized: "The server is running.") : String(localized: "The server is not running.")
 
-		return notice(String(localized: "A reset of the server was interrupted"),
+		return notice(isRestore ? String(localized: "Restoring the server was interrupted") : String(localized: "A reset of the server was interrupted"),
 			([explanation + " " + state] + (urls.isEmpty ? [] : [unused])).joined(separator: "\n\n"), of: urls)
 	}
 
@@ -273,6 +316,26 @@ private extension ServerReset.Kind {
 				String(localized: "Bans: \(number(contents.bans))"),
 			] + settings).joined(separator: "\n")
 		}
+	}
+}
+
+private extension ServerRestore.Contents {
+	/// What is in the backup. A server from before 2.1 had no boards.
+	var list: String {
+		func number(_ count: Int?) -> String { count.map { $0.formatted() } ?? String(localized: "can’t be counted") }
+
+		return ([
+			String(localized: "Made on \(date.formatted(date: .long, time: .shortened)) with version \(version)"),
+			"",
+			String(localized: "Accounts: \(number(counts.accounts))"),
+			String(localized: "Groups: \(number(counts.groups))"),
+			counts.boards.map { String(localized: "Boards, also that of the news: \(number($0))") },
+			counts.posts.map { String(localized: "Topics and replies: \(number($0))") },
+			counts.pictures.map { String(localized: "Pictures: \(number($0))") },
+			String(localized: "Bans: \(number(counts.bans))"),
+			includesFiles ? String(localized: "Shared files: are in the backup") : String(localized: "Shared files: are not in the backup"),
+			String(localized: "Shared folder afterwards: \((filesPath as NSString).abbreviatingWithTildeInPath)"),
+		] as [String?]).compactMap { $0 }.joined(separator: "\n")
 	}
 }
 

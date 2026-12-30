@@ -58,6 +58,7 @@ The Mac apps are notarized. If macOS still complains about a brand-new release, 
 | [Linux](docs/linux.md) | Installing the server and the tracker without Docker |
 | [Versions and compatibility](docs/compatibility.md) | Which version is which, what works together, letting old clients connect |
 | [New in 2.1](docs/wired-2.1.md) | Boards, pictures, stored chat, invitations, and what changes on your server |
+| [Backups of Wired Classic Server](docs/backup.md) | What is in a backup, restoring it, and the format |
 | [Building it yourself](docs/building.md) | How to build and test, and what is in which folder |
 | [Making a release](docs/releases.md) | Packages, Docker images, notarizing |
 | [Protocol 1.2](docs/protocol/rfc4.txt) | The draft of the protocol, for those who write a client or a server |

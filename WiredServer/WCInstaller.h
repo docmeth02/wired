@@ -40,6 +40,7 @@
 + (BOOL)isInstalled;
 + (BOOL)hasInstallationAtPath:(NSString *)path;
 
++ (NSString *)missingFolderOfPath:(NSString *)path outsideFolder:(NSString *)folder NS_SWIFT_NAME(missingFolder(ofPath:outside:));
 + (NSString *)pathOfDefault:(NSString *)name;
 + (void)setUserOfConfig:(WCConfig *)config;
 + (WCAccounts *)defaultGroups:(NSError **)error;

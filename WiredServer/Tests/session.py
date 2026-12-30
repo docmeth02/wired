@@ -1,11 +1,13 @@
 """What users do on the server of a test.
 
   session.py PORT PASSWORD fill   the administrator writes in the chat and on two boards, one of which guests can't read
+  session.py PORT PASSWORD write  the administrator writes the numbers from 1 in the chat until the input ends
   session.py PORT PASSWORD look   prints what the administrator and a guest find, in JSON
 """
 
 import json
 import os
+import select
 import sys
 
 REPOSITORY = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -59,6 +61,14 @@ def fill(port, admin):
         run(admin, "WRITE", "t" + topic, "Reply")
 
 
+def write(port, admin):
+    number = 1
+    while not select.select([sys.stdin], [], [], 0)[0]:
+        # The server lets nobody write as fast as this.
+        if admin.run("SAY", 1, str(number)).code == 0:
+            number += 1
+
+
 def boards(connection):
     return [message.fields[1] for message in run(connection, "BOARDS").messages if message.code == 360]
 
@@ -76,4 +86,4 @@ def look(port, admin):
 port = int(sys.argv[1])
 
 with connect(port, "admin", sys.argv[2]) as administrator:
-    {"fill": fill, "look": look}[sys.argv[3]](port, administrator)
+    {"fill": fill, "write": write, "look": look}[sys.argv[3]](port, administrator)
