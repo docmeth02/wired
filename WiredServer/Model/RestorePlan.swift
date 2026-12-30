@@ -66,9 +66,7 @@ struct RestorePlan {
 
 	/// Whether the server finds the same there as the application: it doesn't know "~", and follows a link before "..".
 	private static func isPlain(_ setting: String) -> Bool {
-		let path = setting.hasPrefix("/") ? setting.dropFirst() : setting[...]
-
-		return !setting.hasPrefix("~") && !path.split(separator: "/", omittingEmptySubsequences: false).contains { ["", ".", ".."].contains($0) }
+		!setting.hasPrefix("~") && !setting.split(separator: "/").contains("..")
 	}
 
 	// MARK: - The places

@@ -33,8 +33,9 @@ The app checks the backup before it asks you, and changes nothing if something i
 - **What the server has now is replaced completely**, also what the backup doesn't have. A backup of 2.0, for example, has no boards. Everything that was replaced is in the folder `Replaced Files` in the data folder.
 - **The server is only off for a moment.** Everything is copied while it still runs, and you can cancel until then.
 - If the app or the Mac stops in the middle of it, open the app again. It puts everything back.
-- Port and name are those of the backup. The files go to their usual places in the data folder of this Mac, or to those where this server has them now. The paths in the settings of the backup only choose between these two.
+- Port and name are those of the backup. The files go to their usual places in the data folder of this Mac, or to those where this server has them now, if these are in the data folder. The paths in the settings of the backup only choose between these two.
 - Your comments in `wired.conf` stay. A setting that this version doesn't know becomes a comment, and settings with control characters are refused.
+- A `wired.conf` that isn't in UTF-8 is taken for Latin-1, and is in UTF-8 afterwards.
 - The folder of an account or a group can't lead out of the shared files.
 - Clients notice that the database is an older one, and load the chat and the boards again.
 
