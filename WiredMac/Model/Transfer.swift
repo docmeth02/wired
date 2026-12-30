@@ -73,6 +73,9 @@ final class Transfer: Identifiable {
 	/// Whether the current file was sent to its end once, but perhaps has not arrived.
 	@ObservationIgnored var hasSentItem = false
 
+	/// The current file as it was when the server got the first part of it.
+	@ObservationIgnored var sentVersion: LocalFile.Version?
+
 	/// The count of the connection during which the current file was sent last, or `nil` if that was in vain.
 	@ObservationIgnored var sentConnectionCount: Int?
 
@@ -280,6 +283,7 @@ final class Transfer: Identifiable {
 
 	func finishItem(isConfirmed: Bool = true) {
 		hasSentItem = false
+		sentVersion = nil
 		finishedSize &+= itemSize
 		transferred = finishedSize
 		finishedFileCount += 1

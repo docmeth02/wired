@@ -781,11 +781,12 @@ final class Transfers {
 	}
 
 	private func upload(_ item: TransferItem, of transfer: Transfer) async throws {
-		let (file, info) = try await runInThread {
+		let (file, version) = try await runInThread {
 			let file = try LocalFile(reading: item.url)
 
-			return (file, FileInfo(size: try file.size, checksum: try file.checksum()))
+			return (file, try file.version())
 		}
+		let info = version.info
 
 		var failure: ServerError?
 		var end = LinkError.closedByServer
@@ -795,7 +796,7 @@ final class Transfers {
 
 			// The end of the connection doesn't tell whether everything has arrived.
 			if transfer.hasSentItem {
-				arrival = try await self.arrival(of: item.remotePath, info: info)
+				arrival = try await self.arrival(of: item.remotePath, info: transfer.sentVersion?.info ?? info)
 
 				switch arrival {
 				case .complete:
@@ -812,6 +813,13 @@ final class Transfers {
 				}
 			}
 
+			let isOutdated = transfer.sentVersion.map { $0 != version } ?? false
+
+			// The queue of the server may be long, so this is better known before.
+			if isOutdated, let part = try await visibleFileInfo(item.remotePath + DownloadLocation.partialExtension), part.size > 0 {
+				throw outdated(item, of: transfer)
+			}
+
 			let ticket: TransferTicket
 			let waiter: Waiter
 
@@ -824,11 +832,24 @@ final class Transfers {
 				}
 
 				continue
+			} catch let error as ServerError where error.code == .checksumMismatch && isOutdated {
+				throw outdated(item, of: transfer)
 			}
 
 			// What was still on its way got lost with the old connection.
 			if arrival != .partial, transfer.sentConnectionCount != session?.connectionCount {
 				transfer.hasSentItem = false
+			}
+
+			// The file may also have changed while the upload was in the queue.
+			if ticket.offset > 0 {
+				let currentVersion = try await runInThread { try file.version() }
+
+				if isOutdated || currentVersion != version {
+					try? await self.connection().giveBack(ticket)
+
+					throw outdated(item, of: transfer)
+				}
 			}
 
 			guard ticket.offset <= info.size else { throw TransferError.invalidOffset }
@@ -848,6 +869,7 @@ final class Transfers {
 			begin(transfer, size: info.size, offset: ticket.offset, progress: connection.progress)
 			// Now it is certain that not all of it had arrived.
 			transfer.hasSentItem = false
+			transfer.sentVersion = version
 			transfer.sentConnectionCount = session?.connectionCount
 
 			do {
@@ -892,10 +914,11 @@ final class Transfers {
 		throw failure ?? end
 	}
 
-	/// What compares two files.
-	private struct FileInfo: Equatable {
-		var size: UInt64
-		var checksum: String
+	/// Stops an upload whose file was changed. If its part on the server is deleted then, all of it can be sent.
+	private func outdated(_ item: TransferItem, of transfer: Transfer) -> TransferError {
+		transfer.hasSentItem = false
+
+		return .uploadOutdated(RemotePath.name(of: item.remotePath).printableLine)
 	}
 
 	/// What has become of a file after all of it was sent.

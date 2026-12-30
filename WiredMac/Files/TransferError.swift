@@ -12,6 +12,8 @@ enum TransferError: Error, Equatable {
 	case tooManyFiles
 	/// The file became shorter while it was sent, or longer again and again while it was loaded.
 	case fileChanged(String)
+	/// The file is another one than when its upload began, so the part on the server does not belong to it any more.
+	case uploadOutdated(String)
 	/// The upload is complete, but the server has something else with its name.
 	case nameTaken(String)
 	/// A part of a download, which a server would take for a part of an upload.
@@ -41,7 +43,7 @@ extension TransferError: LocalizedError {
 		case .alreadyTransferring: String(localized: "Transfer Exists")
 		case .checksumMismatch: String(localized: "Checksum Mismatch")
 		case .notAccessible: String(localized: "File Not Accessible")
-		case .invalidOffset, .unusableName, .tooManyFiles, .fileChanged, .nameTaken, .partialFile, .tooLarge, .unknownUpload: String(localized: "Transfer Failed")
+		case .invalidOffset, .unusableName, .tooManyFiles, .fileChanged, .uploadOutdated, .nameTaken, .partialFile, .tooLarge, .unknownUpload: String(localized: "Transfer Failed")
 		}
 	}
 
@@ -61,6 +63,8 @@ extension TransferError: LocalizedError {
 			String(localized: "The folder has too many files.")
 		case .fileChanged(let name):
 			String(localized: "“\(name)” was changed during the transfer.")
+		case .uploadOutdated(let name):
+			String(localized: "“\(name)” can't be continued, because the file was changed after its upload had begun. To send it from the beginning, delete “\(name + DownloadLocation.partialExtension)” on the server and continue the upload, or upload the file with another name.")
 		case .nameTaken(let name):
 			String(localized: "“\(name)” was sent, but the server has another file with this name.")
 		case .partialFile(let name):
