@@ -2,6 +2,12 @@ import SwiftUI
 import Vision
 import XCTest
 
+/// Draws as on a display with Retina, whatever this computer has. Text recognition overlooks small texts otherwise, or
+/// takes their letters for those of another alphabet.
+private final class SharpWindow: NSWindow {
+	override var backingScaleFactor: CGFloat { 2 }
+}
+
 /// Views in windows that are not shown, drawn into images; for the tests of the applications.
 @MainActor
 extension XCTestCase {
@@ -12,7 +18,7 @@ extension XCTestCase {
 
 	/// Opens a window that is not on a screen, and closes it after the test.
 	func openWindow(_ view: NSView, width: CGFloat, height: CGFloat, styleMask: NSWindow.StyleMask = .titled) -> NSWindow {
-		let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: width, height: height), styleMask: styleMask,
+		let window = SharpWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: width, height: height), styleMask: styleMask,
 			backing: .buffered, defer: false)
 
 		window.isReleasedWhenClosed = false
@@ -148,6 +154,11 @@ extension XCTestCase {
 
 			count += 1
 			label.map { _ = found.insert($0) }
+
+			// On macOS 27.3.1, the label that SwiftUI gives to a text is its value.
+			if role == .staticText, label?.isEmpty ?? true {
+				element.accessibilityText("accessibilityValue", .value).map { _ = found.insert($0) }
+			}
 
 			// The system describes the buttons of a window, search fields and the triangles of a list.
 			// On macOS 14, the name of a text is that of the area around it.
