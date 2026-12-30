@@ -190,6 +190,7 @@ struct ServerBackup: Sendable {
 			let path = folder + "/" + source.name
 
 			if source.role == .database {
+				try waitForDatabase(at: source.path)
 				try ServerDatabase.copy(source.path, to: path)
 				add(source.role, source.name, try copier.contents(of: path))
 			} else {
@@ -267,6 +268,17 @@ struct ServerBackup: Sendable {
 		}
 
 		return leftOut
+	}
+
+	/// A new server that has just started takes a moment to complete it.
+	private func waitForDatabase(at path: String) throws {
+		let deadline = ContinuousClock.now + .seconds(10)
+
+		while !ServerDatabase.isComplete(at: path), WCServer.shared().isRunning(), ContinuousClock.now < deadline {
+			if progress.isCancelled { throw CancellationError() }
+
+			usleep(50_000)
+		}
 	}
 
 	/// Whether this folder is the one of the database. Without it, there must be no pictures: the backup would lack them. Pictures that

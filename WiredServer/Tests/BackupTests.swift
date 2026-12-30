@@ -277,6 +277,33 @@ final class BackupTests: ServerAppTestCase {
 		XCTAssertEqual(try copies(outcome), ["Drop Box/.wired", "Drop Box/Private.txt"])
 	}
 
+	/// The file is there before its tables.
+	func testDatabaseOfNewServer() async throws {
+		let model = try await openModel()
+
+		try await start(model)
+
+		let config = try WCConfig(contentsOfFile: path("etc/wired.conf")), complete = folder.appending(path: "Complete").path, new = path("new")
+
+		try ServerDatabase.copy(path("database"), to: complete)
+		try Data().write(to: URL(filePath: new))
+		config.setString("new", forKey: "database")
+		try config.save()
+
+		let change = Task.detached {
+			try await Task.sleep(for: .seconds(1))
+
+			return rename(complete, new)
+		}
+		let url = backups.appending(path: "New.wiredbackup")
+		let outcome = try await Task.detached { try ServerBackup(url: url, includesFiles: false, progress: Progress()).write() }.value
+
+		let result = try await change.value
+
+		XCTAssertEqual(result, 0)
+		XCTAssertEqual(try query("PRAGMA integrity_check", at: outcome.url.path + "/database"), "ok")
+	}
+
 	/// A backup without them must not look complete. A server that has none doesn't need the folder.
 	func testMissingPictures() async throws {
 		let model = try await openModel()
