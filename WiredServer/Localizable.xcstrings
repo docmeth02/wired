@@ -10412,6 +10412,93 @@
           }
         }
       }
+    },
+    "The folder “%@” is empty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Ordner „%@“ ist leer"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le dossier « %@ » est vide"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La cartella “%@” è vuota"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォルダ“%@”は空です"
+          }
+        }
+      }
+    },
+    "The folder \"%@\" is missing or empty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Ordner „%@“ fehlt oder ist leer"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le dossier « %@ » est introuvable ou vide"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La cartella “%@” non è presente o è vuota"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォルダ“%@”がないか、空です"
+          }
+        }
+      }
+    },
+    "The existing server has files there, so nothing was imported. If the folder is on a volume that is not connected, connect it and open the application again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der vorhandene Server hat dort Dateien, deshalb wurde nichts importiert. Wenn der Ordner auf einem Volume liegt, das nicht verbunden ist, verbinden Sie es und öffnen Sie das Programm erneut."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur existant y a des fichiers : rien n’a donc été importé. Si le dossier se trouve sur un volume qui n’est pas connecté, connectez-le et rouvrez l’application."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server esistente ha dei file lì, quindi non è stato importato nulla. Se la cartella si trova su un volume non collegato, collegalo e riapri l’applicazione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "既存のサーバのファイルがそこにあるため、何も読み込まれませんでした。フォルダが接続されていないボリュームにある場合は、接続してからアプリケーションをもう一度開いてください。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

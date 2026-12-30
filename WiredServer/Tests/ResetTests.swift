@@ -574,6 +574,11 @@ final class ResetTests: ServerAppTestCase {
 		rmdir(volume.path)
 		XCTAssertNoThrow(try ServerReset(.settings))
 		XCTAssertThrowsError(try ServerReset(.server)) { XCTAssertEqual($0.localizedDescription, "The folder “\(volume.path)” is missing") }
+
+		// It can leave the empty folder where it was.
+		try FileManager.default.createDirectory(at: volume, withIntermediateDirectories: true)
+		XCTAssertNoThrow(try ServerReset(.settings))
+		XCTAssertThrowsError(try ServerReset(.server)) { XCTAssertEqual($0.localizedDescription, "The folder “\(volume.path)” is empty") }
 	}
 
 	private func hdiutil(_ arguments: String...) throws {

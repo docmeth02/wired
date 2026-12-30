@@ -176,8 +176,8 @@ struct ServerReset {
 		let places = items().map(\.path) + (kind == .server ? [paths["picture folder"]!] : [])
 
 		// What isn't found there now would meet the new settings later.
-		if let folder = places.map({ ($0 as NSString).deletingLastPathComponent }).first(where: { !Files.exists($0) }) {
-			throw WCErrorWithDescription(String(localized: "The folder “\(folder)” is missing"),
+		if let folder = places.lazy.compactMap({ WCInstaller.missingFolder(ofPath: $0, outside: WCDataPath()) }).first {
+			throw WCErrorWithDescription(Files.exists(folder) ? String(localized: "The folder “\(folder)” is empty") : String(localized: "The folder “\(folder)” is missing"),
 				String(localized: "Nothing was changed. If it is on a volume that is not connected, connect it. Otherwise correct the path in etc/wired.conf in the data folder first."))
 		}
 
