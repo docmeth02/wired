@@ -21,6 +21,16 @@ final class TestPrompter: Prompter {
 	private(set) var errors: [NSError] = []
 	private(set) var replaced: [[URL]] = []
 	private(set) var recoveries: [[URL]] = []
+	private(set) var recoveredRestores = 0
+	private(set) var restored: [[URL]] = []
+	private(set) var sharedPaths: [String] = []
+	private(set) var backups: [ServerBackup.Outcome] = []
+	/// Without one, the user cancels. The names are those that were suggested.
+	var backupPlace: BackupPlace?
+	var backupToOpen: URL?
+	private(set) var suggestedNames: [String] = []
+	private(set) var sizesOfFiles: [UInt64] = []
+	var agreesToRestores = false
 	private(set) var recoveryErrors: [NSError] = []
 	/// Removes what is in the way, and says whether to try again.
 	var onRecoveryError: (() -> Bool)?
@@ -29,6 +39,7 @@ final class TestPrompter: Prompter {
 		questions.append(question)
 
 		if case .reset = question { return agreesToResets }
+		if case .restore = question { return agreesToRestores }
 
 		return agreements.contains(question)
 	}
@@ -59,8 +70,29 @@ final class TestPrompter: Prompter {
 		replaced.append(urls)
 	}
 
-	func announceRecovery(unused urls: [URL], isRunning: Bool) {
+	func announceRestore(replaced urls: [URL], filesPath: String) {
+		restored.append(urls)
+		sharedPaths.append(filesPath)
+	}
+
+	func announceRecovery(unused urls: [URL], isRunning: Bool, isRestore: Bool) {
 		recoveries.append(urls)
+		recoveredRestores += isRestore ? 1 : 0
+	}
+
+	func placeForBackup(named name: String, sizeOfFiles: @escaping @Sendable () throws -> UInt64) async -> BackupPlace? {
+		suggestedNames.append(name)
+		sizesOfFiles.append((try? sizeOfFiles()) ?? 0)
+
+		return backupPlace
+	}
+
+	func backupToRestore() async -> URL? {
+		backupToOpen
+	}
+
+	func announceBackup(_ outcome: ServerBackup.Outcome) {
+		backups.append(outcome)
 	}
 
 	func triesAgain(after error: any Error) -> Bool {

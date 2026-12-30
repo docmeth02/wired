@@ -8,6 +8,8 @@ struct ServerRestore: Sendable {
 	struct Contents: Equatable, Sendable {
 		let name: String
 		let date: Date
+		/// Of the server.
+		let version: String
 		let counts: Backup.Counts
 		let includesFiles: Bool
 		/// The folder that is shared afterwards.
@@ -53,7 +55,7 @@ struct ServerRestore: Sendable {
 		let plan = try RestorePlan(reader, mark: mark, server: ServerFiles(), filesPath: nil)
 
 		self.reader = reader
-		contents = Contents(name: plan.config.string(forKey: "name"), date: reader.date,
+		contents = Contents(name: plan.config.string(forKey: "name"), date: reader.date, version: reader.version,
 			counts: ServerFiles.counts(users: path(of: .users), groups: path(of: .groups), banlist: path(of: .banlist), database: database),
 			includesFiles: reader.includesFiles, filesPath: plan.filesPath)
 

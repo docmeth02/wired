@@ -271,6 +271,124 @@ final class RestoreTests: ServerAppTestCase {
 		XCTAssertTrue(WCServer.shared().isRunning())
 	}
 
+	// MARK: - The dialogs
+
+	/// What the user is asked and told, from the backup to the restored server.
+	func testApplication() async throws {
+		let model = try await makeServer()
+
+		try write("text", to: "files/Text.txt")
+		try await start(model)
+		model.config.serverDescription = "Not saved yet"
+
+		// Without a place, nothing happens.
+		await model.backUp()
+		XCTAssertNil(model.progress)
+		XCTAssertTrue(prompter.suggestedNames.last?.hasPrefix("Harbor Lights 2") == true, "\(prompter.suggestedNames)")
+		XCTAssertGreaterThan(prompter.sizesOfFiles.last ?? 0, 4)
+
+		prompter.backupPlace = BackupPlace(url: url, includesFiles: true)
+		await model.backUp()
+		XCTAssertNotNil(model.operation)
+		try await wait { model.progress == nil }
+		XCTAssertNil(model.operation)
+		XCTAssertEqual(prompter.backups, [ServerBackup.Outcome(url: url)])
+		XCTAssertTrue(WCServer.shared().isRunning())
+		XCTAssertTrue(read("etc/wired.conf").contains("Not saved yet"))
+
+		// The user declines, first to choose one and then to restore it.
+		let before = read("etc/wired.conf")
+
+		await model.restore()
+		XCTAssertNil(model.progress)
+		prompter.backupToOpen = url
+		await model.restore()
+		try await wait { model.progress == nil }
+
+		guard case .restore(let contents) = prompter.questions.last else { return XCTFail("\(prompter.questions)") }
+
+		XCTAssertEqual(contents.name, "Harbor Lights")
+		XCTAssertTrue(contents.includesFiles)
+		XCTAssertEqual(contents.version, try Backup.serverVersion())
+		XCTAssertEqual(read("etc/wired.conf"), before)
+		XCTAssertEqual(prompter.restored, [])
+
+		model.config.name = "Changed"
+		prompter.agreesToRestores = true
+		await model.restore()
+		try await wait { model.progress == nil && self.prompter.restored.count == 1 }
+		XCTAssertEqual(prompter.errors, [])
+		XCTAssertEqual(model.config.name, "Harbor Lights")
+		XCTAssertTrue(WCServer.shared().isRunning())
+		XCTAssertEqual(prompter.restored.first?.count, 1)
+		XCTAssertEqual(prompter.sharedPaths, [model.config.filesPath])
+		XCTAssertTrue(prompter.sharedPaths[0].contains("/files 2"), "\(prompter.sharedPaths)")
+		XCTAssertEqual(prompter.replaced, [])
+	}
+
+	/// The administrator had no password yet. The server only starts with one.
+	func testAdministratorWithoutPassword() async throws {
+		let model = try await openModel()
+
+		try backUp()
+		try await start(model)
+		prompter.backupToOpen = url
+		prompter.agreesToRestores = true
+
+		let count = prompter.passwordRequests.count
+
+		await model.restore()
+		try await wait { model.progress == nil && self.prompter.restored.count == 1 }
+		XCTAssertEqual(prompter.passwordRequests.count, count + 1)
+	}
+
+	/// Quitting cancels what can take long, and waits until everything is cleaned up.
+	func testQuitting() async throws {
+		let model = try await makeServer()
+		var isFinished = false
+
+		for index in 0..<100 {
+			try Data(count: 1_000_000).write(to: URL(filePath: path("files/\(index)")))
+		}
+
+		model.finishQuitting = { isFinished = true }
+		prompter.backupPlace = BackupPlace(url: url, includesFiles: true)
+		await model.backUp()
+
+		guard case .later = model.mayQuit() else { return XCTFail("does not wait") }
+
+		try await wait { isFinished }
+		XCTAssertEqual(prompter.backups, [])
+		XCTAssertEqual(prompter.errors, [])
+		XCTAssertFalse(Files.exists(url.path))
+		XCTAssertEqual(try leftovers(), [])
+	}
+
+	/// The application was killed before it could tell that the server is restored, or when it was in the middle of it.
+	func testMessagesAfterInterruption() async throws {
+		_ = try await makeServer()
+
+		let parent = path("Replaced Files")
+
+		for name in ["prepared", "unfinished", "replaced"] {
+			let outcome = FileExchange.perform(isRestore: true) { _ in [] } _: { _, _ in [] }
+
+			XCTAssertEqual(outcome.errors.count, 0)
+			try FileManager.default.moveItem(at: XCTUnwrap(outcome.replaced.first), to: URL(filePath: parent + "/2027-01-04 20.15.00." + name))
+
+			let model = makeModel()
+
+			model.open()
+			try await wait { model.isLoaded }
+			XCTAssertFalse(FileExchange.isUnfinished)
+		}
+
+		XCTAssertEqual(prompter.recoveredRestores, 2)
+		XCTAssertEqual(prompter.recoveries.count, 2)
+		XCTAssertEqual(prompter.restored.count, 1)
+		XCTAssertEqual(prompter.replaced, [])
+	}
+
 	// MARK: - Damaged backups
 
 	func testDamage() async throws {

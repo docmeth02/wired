@@ -58,6 +58,11 @@ final class ImageTests: ServerAppTestCase {
 		try await draw(model, name: "system", showing: "Data folder")
 		try await draw(Form { ResetSection(model: model) }.formStyle(.grouped), name: "system-reset", size: NSSize(width: 620, height: 400),
 			showing: ["Restore Default Settings", "Reset Accounts and Permissions", "Reset Server", "The shared files are never touched"])
+		try await draw(Form { BackupSection(model: model) }.formStyle(.grouped), name: "system-backup", size: NSSize(width: 620, height: 300),
+			showing: ["Back Up Server", "Restore from Backup", "the private key of the server"])
+		try await draw(BackupOptionsView(options: BackupOptions()), name: "backup-options-counting", size: NSSize(width: 400, height: 70), showing: ["Include the shared files"])
+		try await draw(BackupOptionsView(options: BackupOptions(size: .bytes(12_345_678_901))), name: "backup-options", size: NSSize(width: 400, height: 70),
+			showing: ["Their size"])
 		model.show(.log)
 		try await draw(model, name: "log-empty")
 	}
@@ -134,12 +139,22 @@ final class ImageTests: ServerAppTestCase {
 		model.show(.log)
 		try await draw(model, name: "log")
 		try await draw(ProgressSheet(message: "Restarting the server…"), name: "progress", size: NSSize(width: 320, height: 60))
+
+		let operation = Progress(totalUnitCount: 10)
+
+		operation.completedUnitCount = 4
+		try await draw(ProgressSheet(message: String(localized: "Backing up the server…"), operation: operation), name: "progress-backup",
+			size: NSSize(width: 360, height: 110), showing: ["Backing up the server", "Cancel"])
 	}
+
+	private static let backup = ServerRestore.Contents(name: "Harbor Lights", date: Date(timeIntervalSince1970: 1_798_800_000), version: "2.1",
+		counts: Backup.Counts(accounts: 38, groups: 4, bans: 7, boards: 6, posts: 1284, pictures: 310), includesFiles: true,
+		filesPath: NSHomeDirectory() + "/Music/Harbor Lights 2027-01-04 20.15.00")
 
 	/// Nothing is lost by the Return key, and the Escape key always cancels. The system chooses the keys by the titles, so this
 	/// depends on the language.
 	func testKeysOfDialogs() throws {
-		for question in [Question.quitWithoutSaving] + ServerReset.Kind.allCases.map({ .reset($0, ServerReset.Contents()) }) {
+		for question in [Question.quitWithoutSaving, .restore(Self.backup)] + ServerReset.Kind.allCases.map({ .reset($0, ServerReset.Contents()) }) {
 			let alert = AlertPrompter.alert(for: question)
 
 			for key in ["\r", "\u{1B}"] {
@@ -162,6 +177,8 @@ final class ImageTests: ServerAppTestCase {
 				.reset($0, ServerReset.Contents(settings: 12, accounts: 38, groups: 4, boards: 6, posts: 1284, lines: 15230, pictures: 310, bans: 7,
 					guest: .open, attachments: "Attachments"))
 			}
+			+ [.restore(Self.backup), .restore(ServerRestore.Contents(name: "Harbor Lights", date: Self.backup.date, version: "2.0",
+				counts: Backup.Counts(accounts: 38, groups: 4, bans: 7), includesFiles: false, filesPath: "/Volumes/Archive"))]
 		var alerts = questions.map { AlertPrompter.alert(for: $0) }
 		let password = PasswordDialog(name: "admin")
 
@@ -172,6 +189,11 @@ final class ImageTests: ServerAppTestCase {
 		alerts.append(PasswordDialog(nameForReset: "admin").alert)
 		alerts.append(AlertPrompter.resetNotice(replaced: [URL(filePath: NSHomeDirectory() + "/Library/Application Support/Wired Server/Replaced Files/2027-01-04 20.15.00")]))
 		alerts.append(AlertPrompter.recoveryNotice(unused: [], isRunning: false))
+		alerts.append(AlertPrompter.recoveryNotice(unused: [], isRunning: true, isRestore: true))
+		alerts.append(AlertPrompter.restoreNotice(replaced: [URL(filePath: NSHomeDirectory() + "/Library/Application Support/Wired Server/Replaced Files/2027-01-04 20.15.00")],
+			filesPath: Self.backup.filesPath))
+		alerts.append(AlertPrompter.backupNotice(ServerBackup.Outcome(url: URL(filePath: NSHomeDirectory() + "/Documents/Harbor Lights 2027-01-04 20.15.00.wiredbackup"), leftOut: 0)))
+		alerts.append(AlertPrompter.backupNotice(ServerBackup.Outcome(url: URL(filePath: NSHomeDirectory() + "/Documents/Harbor Lights 2027-01-04 20.15.00.wiredbackup"), leftOut: 3)))
 		alerts.append(AlertPrompter.recoveryFailure(WCErrorWithDescription(String(localized: "The files of the server could not be put back"),
 			String(localized: "The folder “\("/Volumes/Archive")” is missing. If it is on a volume that is not connected, connect it and try again. The old files are in “\("/Users/anna/Library/Application Support/Wired Server/Replaced Files/2027-01-04 20.15.00.unfinished")”, or beside their places on other volumes."))))
 		alerts.append(AlertPrompter.recoveryNotice(unused: [URL(filePath: NSHomeDirectory() + "/Library/Application Support/Wired Server/news 2027-01-04 20.15.00.unused")], isRunning: true))

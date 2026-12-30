@@ -25,6 +25,11 @@ struct ServerBackup: Sendable {
 		return String("\(name.prefix(100)) \(FileExchange.dateName())".drop { $0 == " " }) + "." + Backup.pathExtension
 	}
 
+	/// In bytes. It ends early if the task is cancelled.
+	static func sizeOfFiles() throws -> UInt64 {
+		try SharedFiles(in: Files.realPath(ServerFiles().paths["files"]!)) { Task.isCancelled }.size
+	}
+
 	func write() throws -> Outcome {
 		try FileExchange.withLock(waits: false) { try writeFiles() }
 	}

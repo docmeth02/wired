@@ -15,6 +15,7 @@ struct BackupReader: Sendable {
 	/// Without links.
 	let folder: String
 	let date: Date
+	let version: String
 	let entries: [Entry]
 
 	/// What all versions of the list have.
@@ -39,7 +40,8 @@ struct BackupReader: Sendable {
 		}
 
 		self.folder = folder
-		self.date = backup.date
+		date = backup.date
+		version = backup.version
 		self.entries = entries
 	}
 
