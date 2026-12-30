@@ -31,6 +31,10 @@ final class ServerModel {
 	@ObservationIgnored private let otherCopies: OtherCopies
 	@ObservationIgnored private(set) var isQuitting = false
 	@ObservationIgnored private var isRestarting = false
+	/// One that was opened in the Finder, until it can be restored.
+	@ObservationIgnored var waitingBackup: URL?
+	/// The one that is being checked or restored.
+	@ObservationIgnored var restoredBackup: URL?
 
 	init(prompter: any Prompter, oldInstallationPath: String = WCOldInstallationPath, applicationPath: String = Bundle.main.bundlePath,
 		otherCopies: OtherCopies = OtherCopies()) {
@@ -107,6 +111,10 @@ final class ServerModel {
 		isLoaded = true
 		checkLaunchAgent()
 		_ = accounts.ensureAdministratorPassword()
+
+		if waitingBackup != nil {
+			Task { await restoreWaitingBackup() }
+		}
 	}
 
 	private func checkLaunchAgent() {

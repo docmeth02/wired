@@ -28,7 +28,7 @@ The app makes no backup that lacks something without saying so:
 
 ## Restoring
 
-The app checks the backup before it asks you, and changes nothing if something is wrong with it. A backup from a newer version is refused.
+Choose "Restore from Backup…" on the page System, or double-click the backup in the Finder. The app checks the backup before it asks you, and changes nothing if something is wrong with it. A backup from a newer version is refused.
 
 - **What the server has now is replaced completely**, also what the backup doesn't have. A backup of 2.0, for example, has no boards. Everything that was replaced is in the folder `Replaced Files` in the data folder.
 - **The server is only off for a moment.** Everything is copied while it still runs, and you can cancel until then.

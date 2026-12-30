@@ -132,6 +132,56 @@ final class RestoreTests: RestoreTestCase {
 		XCTAssertEqual(prompter.replaced, [])
 	}
 
+	/// A double-click in the Finder leads to the same question, also if the application was not open.
+	func testOpeningInTheFinder() async throws {
+		var model = try await makeServer()
+
+		func restores() -> Int {
+			prompter.questions.count { if case .restore = $0 { true } else { false } }
+		}
+
+		try backUp()
+		model.open(url)
+		// Whoever clicks twice is only asked once.
+		model.open(url)
+		try await wait { model.progress != nil }
+		// Also while it is checked.
+		model.open(url)
+		try await wait { restores() == 1 && model.progress == nil }
+		try await Task.sleep(for: .milliseconds(500))
+		XCTAssertEqual(restores(), 1)
+		XCTAssertEqual(model.config.name, "Harbor Lights")
+		XCTAssertEqual(prompter.restored, [])
+
+		// It waits for what is going on.
+		model.config.name = "Changed"
+		prompter.backupPlace = BackupPlace(url: folder.appending(path: "Other.wiredbackup"), includesFiles: false)
+		await model.backUp()
+		XCTAssertNotNil(model.progress)
+		model.open(url)
+		XCTAssertEqual(restores(), 1)
+		try await wait { restores() == 2 && model.progress == nil }
+		XCTAssertEqual(prompter.backups.count, 1)
+
+		prompter.agreesToRestores = true
+		model = makeModel()
+		model.open(url)
+		XCTAssertEqual(restores(), 2)
+		model.open()
+		try await wait { self.prompter.restored.count == 1 && model.progress == nil }
+		XCTAssertEqual(restores(), 3)
+		XCTAssertEqual(model.config.name, "Harbor Lights")
+
+		// Something else with this name.
+		let other = folder.appending(path: "Text.wiredbackup")
+
+		try Data("text".utf8).write(to: other)
+		XCTAssertEqual(prompter.errors, [])
+		model.open(other)
+		try await wait { self.prompter.errors.count == 1 && model.progress == nil }
+		XCTAssertEqual(restores(), 3)
+	}
+
 	/// Only what is new about it.
 	func testAnnouncements() async throws {
 		_ = try await openModel()

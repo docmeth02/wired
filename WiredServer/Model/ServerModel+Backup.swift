@@ -33,28 +33,61 @@ extension ServerModel {
 		}
 	}
 
-	/// Checks the backup before the question, and stops a running server only for a moment.
-	func restore() async {
+	/// Asks whether to restore a backup that was opened in the Finder, also if that has started the application.
+	func open(_ backup: URL) {
+		guard backup != restoredBackup else { return }
+
+		let isWaiting = waitingBackup != nil
+
+		waitingBackup = backup
+
+		if isLoaded, !isWaiting {
+			Task { await restoreWaitingBackup() }
+		}
+	}
+
+	func restoreWaitingBackup() async {
+		await finishProgress()
+
+		guard let backup = waitingBackup else { return }
+
+		waitingBackup = nil
+
+		if !isQuitting {
+			await restore(backup)
+		}
+	}
+
+	/// Checks the backup before the question, and stops a running server only for a moment. Without one, the user chooses it.
+	func restore(_ backup: URL? = nil) async {
 		guard isLoaded, progress == nil, save() else { return }
 
 		await finishProgress()
 
-		guard let url = await prompter.backupToRestore() else { return }
+		let choice = if let backup { backup } else { await prompter.backupToRestore() }
+
+		guard let url = choice else { return }
 
 		await finishProgress()
 
 		let progress = Progress()
 
+		restoredBackup = url
 		run(String(localized: "Checking the backup…"), operation: progress) {
 			try ServerRestore(url, progress: progress)
 		} completion: { restore in
-			guard let restore, !self.isQuitting, self.prompter.confirms(.restore(restore.contents)) else { return }
+			guard let restore, !self.isQuitting, self.prompter.confirms(.restore(restore.contents)) else {
+				self.restoredBackup = nil
+
+				return
+			}
 
 			let progress = Progress(), wasRunning = WCServer.shared().isRunning()
 
 			self.run(String(localized: "Restoring the server…"), operation: progress) {
 				restore.perform(progress: progress)
 			} completion: { outcome in
+				self.restoredBackup = nil
 				self.finish(outcome)
 
 				guard outcome?.replaced.isEmpty == false, !self.isQuitting, WCServer.shared().administratorNameWithoutPassword() != nil else { return }

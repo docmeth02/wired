@@ -89,9 +89,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 	}
 
 	public func applicationDidBecomeActive(_ notification: Notification) {
-		if NSApplication.shared.modalWindow == nil, !NSApplication.shared.windows.contains(where: { $0.attachedSheet != nil }) {
+		if !isAsking {
 			model.reload()
 		}
+	}
+
+	/// A backup that was opened in the Finder. At the start, this comes before the data folder is read.
+	public func application(_ application: NSApplication, open urls: [URL]) {
+		guard let backup = urls.first(where: \.isFileURL) else { return }
+
+		// Something else has to be answered first.
+		model.isLoaded && isAsking ? NSSound.beep() : model.open(backup)
+	}
+
+	private var isAsking: Bool {
+		NSApplication.shared.modalWindow != nil || NSApplication.shared.windows.contains { $0.attachedSheet != nil }
 	}
 
 	public func applicationShouldTerminateAfterLastWindowClosed(_ application: NSApplication) -> Bool {
