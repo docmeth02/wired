@@ -22,7 +22,8 @@ struct SharedFiles {
 			let names: [String]
 
 			do {
-				names = try FileManager.default.contentsOfDirectory(atPath: folder + "/" + parent)
+				// The copy of a file has its attributes, also from a volume that keeps them in a file of their own.
+				names = try FileManager.default.contentsOfDirectory(atPath: folder + "/" + parent).filter { !Files.isAttributes($0) }
 			} catch {
 				if parent.isEmpty { throw error }
 

@@ -11782,7 +11782,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wenn dort ein Volume liegt, das nicht verbunden ist, verbinden Sie es und versuchen Sie es erneut. Wenn der Ordner noch keine Dateien hat, legen Sie eine hinein oder erstellen Sie das Backup ohne die freigegebenen Dateien."
+            "value" : "Wenn er der Ort eines Volumes ist, das nicht verbunden ist, verbinden Sie es und versuchen Sie es erneut. Wenn der Ordner noch keine Dateien hat, legen Sie eine hinein oder erstellen Sie das Backup ohne die freigegebenen Dateien."
           }
         },
         "fr" : {

@@ -10,7 +10,7 @@ Wired Classic Server can write your whole server into one file and restore it fr
 | Chat, boards, news, profiles, bans and everything else in the database | What a reset or a restore has replaced (`Replaced Files`) |
 | Pictures | The index of the files, which the server makes again |
 | Certificate with its private key, and the banner | What the server has put aside itself: `database.old` and `pictures.old` |
-| The shared files, if you want | Links and aliases among the shared files, and files that you can't read. The app tells you how many |
+| The shared files, if you want | Links and aliases among the shared files, and files that you can't read. The app tells you how many. Files that begin with `._` are not counted: they have the attributes of others, which come with these |
 
 **Keep it in a safe place.** It has the password hashes of all accounts and the private key of the server, and it isn't encrypted. That is why the app doesn't write one into the folder that you share.
 
