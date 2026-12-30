@@ -3,6 +3,7 @@
   session.py PORT PASSWORD fill   the administrator writes in the chat and on two boards, one of which guests can't read
   session.py PORT PASSWORD write  the administrator writes the numbers from 1 in the chat until the input ends
   session.py PORT PASSWORD look   prints what the administrator and a guest find, in JSON
+  session.py PORT "" list         prints the paths of all files that a guest finds, in JSON
 """
 
 import json
@@ -83,7 +84,11 @@ def look(port, admin):
                       "boardsOfGuests": guest_boards}))
 
 
-port = int(sys.argv[1])
+def list_files(port, guest):
+    print(json.dumps(list(guest.list("/", recursive=True)[0])))
 
-with connect(port, "admin", sys.argv[2]) as administrator:
-    {"fill": fill, "write": write, "look": look}[sys.argv[3]](port, administrator)
+
+port, password, action = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+
+with connect(port, "guest" if action == "list" else "admin", password) as user:
+    {"fill": fill, "write": write, "look": look, "list": list_files}[action](port, user)

@@ -33,8 +33,9 @@
 
 @interface WCConfig(Private)
 
-- (NSString *)_keyOfLine:(NSString *)line;
-- (NSString *)_valueOfLine:(NSString *)line;
++ (NSString *)_stringByTrimmingString:(NSString *)string;
++ (NSRange)_rangeOfEqualSignInLine:(NSString *)line;
+
 - (void)_readValues;
 
 @end
@@ -42,23 +43,16 @@
 
 @implementation WCConfig(Private)
 
-- (NSString *)_keyOfLine:(NSString *)line {
-	NSRange		range;
-	
-	range = [line rangeOfString:@"="];
-	
-	if([line hasPrefix:@"#"] || range.location == NSNotFound)
-		return NULL;
-	
-	return [[[line substringToIndex:range.location]
-		stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]] lowercaseString];
+/* Only what the server takes for white space, see _wi_mutable_string_char_is_whitespace() in libwired */
++ (NSString *)_stringByTrimmingString:(NSString *)string {
+	return [string stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@" \t\n"]];
 }
 
 
 
-- (NSString *)_valueOfLine:(NSString *)line {
-	return [[line substringFromIndex:NSMaxRange([line rangeOfString:@"="])]
-		stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+/* Otherwise a character that is combined with it would hide it */
++ (NSRange)_rangeOfEqualSignInLine:(NSString *)line {
+	return [line rangeOfString:@"=" options:NSLiteralSearch];
 }
 
 
@@ -71,7 +65,7 @@
 	[_changedKeys removeAllObjects];
 	
 	for(line in [self lines]) {
-		key = [self _keyOfLine:line];
+		key = [WCConfig keyOfLine:line];
 		
 		if(!key)
 			continue;
@@ -83,7 +77,7 @@
 			[_values setObject:values forKey:key];
 		}
 		
-		[values addObject:[self _valueOfLine:line]];
+		[values addObject:[WCConfig valueOfLine:line]];
 	}
 }
 
@@ -155,6 +149,37 @@
 	});
 	
 	return values;
+}
+
+
+
+/* Both read a line as wi_settings_read_file() in libwired does: a restore relies on it that the server uses nothing else. NULL
+   for a line that is no setting. */
++ (NSString *)keyOfLine:(NSString *)line {
+	NSString	*key;
+	NSRange		range;
+	
+	range = [self _rangeOfEqualSignInLine:line];
+	
+	if(range.location == NSNotFound)
+		return NULL;
+	
+	key = [self _stringByTrimmingString:[line substringToIndex:range.location]];
+	
+	if([key length] > 0 && [key characterAtIndex:0] == '#')
+		return NULL;
+	
+	/* Some other characters would become letters */
+	return [key canBeConvertedToEncoding:NSASCIIStringEncoding] ? [key lowercaseString] : key;
+}
+
+
+
++ (NSString *)valueOfLine:(NSString *)line {
+	if([line length] > 0 && [line characterAtIndex:[line length] - 1] == '\r')
+		line = [line substringToIndex:[line length] - 1];
+	
+	return [self _stringByTrimmingString:[line substringFromIndex:NSMaxRange([self _rangeOfEqualSignInLine:line])]];
 }
 
 
@@ -267,7 +292,7 @@
 			[newLines addObject:[NSString stringWithFormat:@"%@ = %@", key, value]];
 		
 		indexes = [result indexesOfObjectsPassingTest:^BOOL(id object, NSUInteger i, BOOL *stop) {
-			return [[self _keyOfLine:object] isEqualToString:key];
+			return [[WCConfig keyOfLine:object] isEqualToString:key];
 		}];
 		
 		if([indexes count] > 0) {

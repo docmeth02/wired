@@ -23,7 +23,9 @@ The app checks the backup before it asks you, and changes nothing if something i
 - **What the server has now is replaced completely**, also what the backup doesn't have. A backup of 2.0, for example, has no boards. Everything that was replaced is in the folder `Replaced Files` in the data folder.
 - **The server is only off for a moment.** Everything is copied while it still runs, and you can cancel until then.
 - If the app or the Mac stops in the middle of it, open the app again. It puts everything back.
-- Port and name are those of the backup. The files go to their places in the data folder of this Mac, also if they were elsewhere before.
+- Port and name are those of the backup. The files go to their usual places in the data folder of this Mac, or to those where this server has them now. The paths in the settings of the backup only choose between these two.
+- Your comments in `wired.conf` stay. A setting that this version doesn't know becomes a comment, and settings with control characters are refused.
+- The folder of an account or a group can't lead out of the shared files.
 - Clients notice that the database is an older one, and load the chat and the boards again.
 
 | Shared files | What happens |
@@ -32,11 +34,11 @@ The app checks the backup before it asks you, and changes nothing if something i
 | In the backup, and the folder is missing, or has nothing but the empty folders of a new server | They go there |
 | In the backup, and there are files already | These stay. The others go into a new folder beside it, with the date in its name, and this one is shared |
 
-A folder from the settings of the backup only counts if it is in the data folder, in your home folder, in `/Users/Shared` or on another volume, and not in a hidden folder or in a folder `Library`. The app shows you which folder will be shared before it changes anything.
+A folder from the settings of the backup only counts if it is in the data folder, in your home folder, in `/Users/Shared` or on another volume, and not in a hidden folder or in a folder `Library`. In the data folder, those that the server or the app uses or has put aside don't count, such as `pictures` and `pictures.old`. The app shows you which folder will be shared before it changes anything.
 
 ## Restoring without the app
 
-A backup is a folder with the extension `.wiredbackup`, which the Finder shows as one file. Choose "Show Package Contents" in its context menu to look into it. To use it on Linux:
+A backup is a folder with the extension `.wiredbackup`, which the Finder shows as one file. Choose "Show Package Contents" in its context menu to look into it. Only do this with a backup of your own: the checks of the app are missing then. To use it on Linux:
 
 1. Stop the server.
 2. Copy the files into its folder: `wired.conf` and `certificate.pem` to `etc`, the others beside it, and `files` if it is there. Take away what the server had before, also `database-wal` and `database-shm`.
@@ -57,7 +59,7 @@ This is format 1. All names are fixed, whatever the files are called on the serv
 | `news` | `news` | |
 | `banlist` | `banlist` | |
 | `certificate` | `certificate.pem` | With the private key |
-| `banner` | `banner`, `banner.png` and so on | With the extension that it has on the server |
+| `banner` | `banner`, `banner.png` and so on | With the extension that it has on the server, if that has only the letters A to Z and digits |
 | `database` | `database` | Since 2.1. A copy without a log, as `wired backup-database` makes it |
 | `pictures` | `pictures/` | Since 2.1. With `.wired-pictures`, which says to which database they belong |
 | `originalNews` | `news.original` | Since 2.1 |
@@ -83,4 +85,10 @@ A file is only there if the server had it. The folder has the permissions 0700 a
 - Files that are not in the list don't belong to the backup and are ignored.
 - While a backup is written, its name ends with `.incomplete`. It gets its own name when everything is on the disk.
 
-A program that restores a backup must not trust it: it could be damaged or made to do harm. It has to check the sizes and checksums, and refuse paths that lead out of the backup and links in place of files.
+A program that restores a backup must not trust it: it could be damaged or made to do harm. It has to
+
+- check the sizes and checksums, of the same bytes that it uses then
+- refuse paths that lead out of the backup, and links in place of files
+- refuse aliases of the Finder among the shared files, and files whose names begin with `._`, as the server follows an alias like a link
+- decide on its own where the files go. `wired.conf` can name any path, also with `..` or `~`, in a line that is there twice, or in one with characters that hide it
+- take `..` out of the folders of accounts and groups

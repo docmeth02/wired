@@ -18,6 +18,7 @@ struct ServerRestore: Sendable {
 
 	let contents: Contents
 	private let reader: BackupReader
+	private let settings: BackupSettings
 	/// By which the database of the backup knows its folders for pictures again.
 	private let mark: String?
 
@@ -40,26 +41,32 @@ struct ServerRestore: Sendable {
 
 			// SQLite could create files beside the one in the backup.
 			try Files.checkSpace(for: 2 * (entry.contents?.size ?? 0), at: folder.path)
-			_ = try copier.copyWithAttributes(reader.path(of: entry), to: copy)
+			try reader.copy(entry, to: copy, copier)
 			try ServerDatabase.copy(copy, to: database)
 		}
 
 		// What is not in the list doesn't count.
-		func path(of role: Backup.Role) -> String { reader.entry(of: role).map(reader.path) ?? folder.appending(path: "none").path }
+		for role in [Backup.Role.users, .groups, .banlist] {
+			if let entry = reader.entry(of: role) {
+				try reader.copy(entry, to: folder.appending(path: role.name).path, FileCopier(progress: Progress()))
+			}
+		}
+
+		func path(of role: Backup.Role) -> String { folder.appending(path: role.name).path }
 
 		mark = ServerDatabase.markOfPictures(at: database)
 
 		if reader.entries.contains(where: { $0.role == .pictures }) {
-			let entry = reader.entries.first { $0.path == Backup.Role.pictures.name + "/" + ServerFiles.markOfPictures }
-
-			guard let entry, let mark, ServerFiles.mark(at: reader.path(of: entry)) == mark else {
+			guard let mark, try reader.mark(at: Backup.Role.pictures.name + "/" + ServerFiles.markOfPictures) == mark else {
 				throw BackupReader.damage(Backup.Role.pictures.name)
 			}
 		}
 
-		let plan = try RestorePlan(reader, mark: mark, server: ServerFiles(), filesPath: nil)
+		let settings = try BackupSettings(reader.data(of: reader.entry(of: .settings)!))
+		let plan = try RestorePlan(reader, settings: settings, mark: mark, server: ServerFiles(), filesPath: nil)
 
 		self.reader = reader
+		self.settings = settings
 		contents = Contents(name: plan.config.string(forKey: "name"), date: reader.date, version: reader.version,
 			counts: ServerFiles.counts(users: path(of: .users), groups: path(of: .groups), banlist: path(of: .banlist), database: database),
 			includesFiles: reader.includesFiles, filesPath: plan.filesPath)
@@ -92,7 +99,7 @@ struct ServerRestore: Sendable {
 
 	/// Creates the new files, and returns where they are.
 	func prepare(in folder: URL, _ copier: FileCopier) throws -> [FileExchange.Item] {
-		let plan = try RestorePlan(reader, mark: mark, server: ServerFiles(), filesPath: contents.filesPath)
+		let plan = try RestorePlan(reader, settings: settings, mark: mark, server: ServerFiles(), filesPath: contents.filesPath)
 
 		try plan.checkSpace()
 
@@ -106,7 +113,7 @@ struct ServerRestore: Sendable {
 
 	/// The server may have created files since, or have been given other places for them.
 	func move(_ items: [FileExchange.Item], of server: ServerFiles, in folder: URL, wasRunning: Bool = false) throws -> [FileExchange.Move] {
-		let plan = try RestorePlan(reader, mark: mark, server: server, filesPath: contents.filesPath)
+		let plan = try RestorePlan(reader, settings: settings, mark: mark, server: server, filesPath: contents.filesPath)
 
 		// The places of the new files are the same unless something was put there. Then they would replace it.
 		guard Set(plan.newPlaces) == Set(items.map(\.path)) else {

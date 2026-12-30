@@ -73,6 +73,13 @@ struct Backup: Codable {
 		return path
 	}
 
+	/// With the suffix that it has on the server, unless that is an unusual one.
+	static func nameOfBanner(at path: String) -> String {
+		let suffix = (path as NSString).pathExtension
+
+		return Role.banner.name + (suffix.wholeMatch(of: /[A-Za-z0-9]+/) == nil ? "" : "." + suffix)
+	}
+
 	// MARK: - Versions
 
 	/// That of this server, such as 2.1.

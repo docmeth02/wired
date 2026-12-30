@@ -44,6 +44,7 @@ NSString * WCExpandWiredPath(NSString *);
 
 
 + (BOOL)hasCustomDataPath;
++ (NSString *)path;
 + (WCSettings *)settings NS_SWIFT_NAME(shared());
 
 /* Reads the file again, for another data folder in the same process */

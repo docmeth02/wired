@@ -11631,6 +11631,35 @@
         }
       }
     },
+    "Line %@ has a control character. Nothing was changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeile %@ enthält ein Steuerzeichen. Es wurde nichts geändert."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La ligne %@ contient un caractère de contrôle. Rien n’a été modifié."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La riga %@ contiene un carattere di controllo. Non è stato modificato nulla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@行目に制御文字があります。何も変更されていません。"
+          }
+        }
+      }
+    },
     "Shared files that are not in it, because they are links or can’t be read: %@" : {
       "extractionState" : "manual",
       "localizations" : {

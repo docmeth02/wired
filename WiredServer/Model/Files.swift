@@ -3,9 +3,17 @@ import WiredServerModel
 
 /// What is needed to move files safely, and to find out where they are.
 enum Files {
-	/// A link stays one: what it leads to is replaced.
+	/// A link stays one: what it leads to is replaced. The end of the path may not exist.
 	static func resolved(_ path: String) -> String {
-		(path as NSString).resolvingSymlinksInPath
+		var folder = path, names: [String] = []
+
+		// Otherwise, no link in it would be resolved.
+		while !exists(folder), folder.count > 1 {
+			names.insert((folder as NSString).lastPathComponent, at: 0)
+			folder = (folder as NSString).deletingLastPathComponent
+		}
+
+		return names.reduce((folder as NSString).resolvingSymlinksInPath) { ($0 as NSString).appendingPathComponent($1) }
 	}
 
 	/// Without any link. There must be something.
@@ -21,6 +29,21 @@ enum Files {
 		var information = stat()
 
 		return lstat(path, &information) == 0
+	}
+
+	/// The upper octet of kIsAlias in Finder.h, which Swift can't import.
+	private static let isAliasFlag: UInt8 = 0x80
+
+	/// Whether the Finder and the server take a file for one that leads to another, like a link.
+	static func isAlias(_ path: String) -> Bool {
+		var information = [UInt8](repeating: 0, count: 32)
+
+		return getxattr(path, XATTR_FINDERINFO_NAME, &information, information.count, 0, XATTR_NOFOLLOW) > 8 && information[8] & isAliasFlag != 0
+	}
+
+	/// Whether it is part of another file, on a volume that has no attributes.
+	static func isAttributes(_ name: String) -> Bool {
+		name.hasPrefix("._")
 	}
 
 	/// This path, with a number if there is something already.
@@ -59,6 +82,17 @@ enum Files {
 		var information = stat()
 
 		return stat(path, &information) == 0 ? information.st_dev : nil
+	}
+
+	/// Whether it is there, and not on the disk with the system.
+	static func isOnOtherVolume(_ path: String) -> Bool {
+		var information = statfs()
+
+		guard statfs(path, &information) == 0 else { return false }
+
+		let mountPoint = withUnsafeBytes(of: &information.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+
+		return !["/", "/System/Volumes/Data"].contains(mountPoint)
 	}
 
 	/// Whether it is this folder, or somewhere in it, whatever the name of the folder is. The path itself may not exist.

@@ -65,18 +65,20 @@ struct FileCopier: Sendable {
 
 	/// Those of a folder, after everything is in it.
 	func copyAttributes(ofFolder path: String, to newPath: String) throws {
+		let target = try open(newPath, isFolder: true, isNew: true)
+
+		defer {
+			// The names in it, also if the old folder is gone. Not every volume can do this for a folder.
+			fsync(target)
+			close(target)
+		}
+
 		let source = try open(path, isFolder: true)
 
 		defer { close(source) }
 
-		let target = try open(newPath, isFolder: true, isNew: true)
-
-		defer { close(target) }
-
 		fcopyfile(source, target, nil, copyfile_flags_t(COPYFILE_XATTR))
 		try setPermissions(of: target, like: source, at: newPath)
-		// The names in it. Not every volume can do this for a folder.
-		fsync(target)
 	}
 
 	/// What a file contains, without copying it.
@@ -86,6 +88,18 @@ struct FileCopier: Sendable {
 		defer { close(source) }
 
 		return try read(source, at: path) { _ in }
+	}
+
+	/// A small file, which can't be another one afterwards.
+	func data(of path: String) throws -> (data: Data, contents: Contents) {
+		let source = try open(path)
+		var data = Data()
+
+		defer { close(source) }
+
+		let contents = try read(source, at: path) { data.append(contentsOf: $0) }
+
+		return (data, contents)
 	}
 
 	/// The path of something old must be a real one, as a link anywhere in it is refused.

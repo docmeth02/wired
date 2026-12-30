@@ -25,9 +25,19 @@ struct ServerFiles {
 		paths = Dictionary(uniqueKeysWithValues: Self.settingsOfPaths.map { [config] in ($0, Files.resolved(config.path(forKey: $0))) })
 	}
 
+	/// What lies in the data folder, or wherever the user has chosen, and is not named in the settings of the server. Nothing of a
+	/// backup may take its place.
+	static var otherPaths: [String] {
+		[WCExpandWiredPath(FileExchange.folderName), WCSettings.shared().logFile(), WCSettings.path()].map { Files.resolved($0) }
+	}
+
 	/// What such a file says, or `nil` if there is none.
 	static func mark(at path: String) -> String? {
-		(try? String(contentsOfFile: path, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+		(try? Data(contentsOf: URL(filePath: path))).map(mark)
+	}
+
+	static func mark(in data: Data) -> String {
+		text(of: data).trimmingCharacters(in: .whitespacesAndNewlines)
 	}
 
 	/// `nil` if the setting is empty.
@@ -47,6 +57,11 @@ struct ServerFiles {
 		}
 	}
 
+	/// Of a file in any encoding.
+	static func text(of data: Data) -> String {
+		String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
+	}
+
 	/// The server takes them in any encoding, the model only in UTF-8. `nil` if there is no file.
 	static func read<File>(_ path: String, _ open: (String) throws -> File) throws -> File? {
 		guard FileManager.default.fileExists(atPath: path) else { return nil }
@@ -59,7 +74,7 @@ struct ServerFiles {
 
 		defer { try? FileManager.default.removeItem(at: copy) }
 
-		FileManager.default.createFile(atPath: copy.path, contents: Data((String(data: data, encoding: .isoLatin1) ?? "").utf8),
+		FileManager.default.createFile(atPath: copy.path, contents: Data(text(of: data).utf8),
 			attributes: [.posixPermissions: 0o600])
 
 		return try open(copy.path)

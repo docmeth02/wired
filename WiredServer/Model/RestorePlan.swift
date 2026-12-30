@@ -2,7 +2,7 @@ import Foundation
 import WiredServerModel
 
 /// Where the files of a backup go, and which ones have to go for them. The settings of the backup may be from another Mac, or
-/// made to do harm: only places in the data folder are taken from them, and everything else gets the usual one.
+/// made to do harm: they only choose between the usual place of a file and the one where this server has it.
 struct RestorePlan {
 	/// The settings in the backup, without the changes.
 	let config: WCConfig
@@ -12,6 +12,7 @@ struct RestorePlan {
 	private(set) var oldPlaces: [String] = []
 
 	private let reader: BackupReader
+	private let settings: BackupSettings
 	private var places: [Backup.Role: String] = [:]
 	private var changes: [String: String] = [:]
 
@@ -23,16 +24,15 @@ struct RestorePlan {
 	private static let settingsOfAttachments = "attachments folder"
 
 	/// A folder that was chosen before is only checked again.
-	init(_ reader: BackupReader, mark: String?, server: ServerFiles, filesPath: String?) throws {
+	init(_ reader: BackupReader, settings: BackupSettings, mark: String?, server: ServerFiles, filesPath: String?) throws {
 		let standard = try WCConfig(contentsOfFile: WCInstaller.path(ofDefault: ServerFiles.configFile))
-		let settings = reader.path(of: reader.entry(of: .settings)!)
+		let copy = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
 
-		guard let config = (try? ServerFiles.read(settings) { try WCConfig(contentsOfFile: $0) }) ?? nil else {
-			throw BackupReader.damage(Backup.Role.settings.name)
-		}
+		defer { try? FileManager.default.removeItem(at: copy) }
 
 		self.reader = reader
-		self.config = config
+		self.settings = settings
+		config = try settings.createConfig(at: copy.path)
 
 		let folders = SharedFolders(server: server, standard: standard)
 
@@ -46,13 +46,15 @@ struct RestorePlan {
 			self.filesPath = folders.path(for: config, includesFiles: reader.includesFiles)
 		}
 
-		if self.filesPath != Files.resolved(config.path(forKey: Self.settingsOfFiles)) {
+		let setting: String = config.string(forKey: Self.settingsOfFiles)
+
+		if self.filesPath != Files.resolved(WCExpandWiredPath(setting)) || !Self.isPlain(setting) {
 			changes[Self.settingsOfFiles] = Self.setting(for: self.filesPath)
 		}
 
 		try findPlaces(server: server, standard: standard)
 		oldPlaces = findOldPlaces(server: server)
-		nameAttachments(mark: mark)
+		try nameAttachments(mark: mark, standard: standard.string(forKey: Self.settingsOfAttachments))
 	}
 
 	private static var dataPath: String { Files.resolved(WCDataPath()) }
@@ -60,6 +62,13 @@ struct RestorePlan {
 	/// Relative to the data folder if it is in there, as that can be moved.
 	private static func setting(for path: String) -> String {
 		path.hasPrefix(dataPath + "/") ? String(path.dropFirst(dataPath.count + 1)) : path
+	}
+
+	/// Whether the server finds the same there as the application: it doesn't know "~", and follows a link before "..".
+	private static func isPlain(_ setting: String) -> Bool {
+		let path = setting.hasPrefix("/") ? setting.dropFirst() : setting[...]
+
+		return !setting.hasPrefix("~") && !path.split(separator: "/", omittingEmptySubsequences: false).contains { ["", ".", ".."].contains($0) }
 	}
 
 	// MARK: - The places
@@ -81,36 +90,39 @@ struct RestorePlan {
 
 	private mutating func findPlaces(server: ServerFiles, standard: WCConfig) throws {
 		let configPath = server.path(of: .settings)!
-		var taken = [configPath, configPath + ".previous", Self.dataPath + "/" + FileExchange.folderName]
+		var taken = [configPath, configPath + ".previous"] + ServerFiles.otherPaths
 
 		// Somebody may share a folder that has the data folder in it.
 		taken += [filesPath, server.paths["files"]!].filter { !Files.isInside(Self.dataPath, $0) }
 		places[.settings] = configPath
 
 		for (key, role) in Self.files {
-			let suffix = role == .banner ? reader.entry(of: .banner).map { ($0.path as NSString).pathExtension } : ""
-			var setting: String = config.string(forKey: key)
+			let setting: String = config.string(forKey: key)
+			let usual: String
 
-			guard let suffix else {
+			if role != .banner {
+				usual = standard.string(forKey: key)
+			} else if let banner = reader.entry(of: .banner) {
+				let suffix = (banner.path as NSString).pathExtension
+
+				usual = String(format: "%@%.0f", ConfigModel.bannerPrefix, reader.date.timeIntervalSinceReferenceDate * 1000) + (suffix.isEmpty ? "" : "." + suffix)
+			} else {
 				// The server didn't have the banner that the settings name.
 				if !setting.isEmpty { changes[key] = "" }
 
 				continue
 			}
 
-			if setting.isEmpty {
-				// Without a path, these are not written.
-				guard role != nil else { continue }
+			// Without a path, these are not written.
+			if setting.isEmpty, role == nil { continue }
 
-				setting = "."
-			}
-
-			let usual = role == .banner
-				? String(format: "%@%.0f", ConfigModel.bannerPrefix, reader.date.timeIntervalSinceReferenceDate * 1000) + (suffix.isEmpty ? "" : "." + suffix)
-				: standard.string(forKey: key) as String
-			let currentPath = Self.isShared(role) ? nil : server.path(ofSetting: key)
-			let path = ([setting, usual] + (2...100).map { "\(usual) \($0)" }).first { [taken] in
-				Self.isUsable($0, isFolder: role?.isFolder == true, companions: Self.companions(of: role), taken: taken, currentPath: currentPath)
+			// The application gives its banners such names.
+			let currentPath = server.path(ofSetting: key)
+			let isKnown = Self.isPlain(setting) && [currentPath, Files.resolved(WCExpandWiredPath(usual))].contains(Files.resolved(WCExpandWiredPath(setting)))
+				|| role == .banner && setting.wholeMatch(of: /banner-\d+(\.[A-Za-z0-9]+)?/) != nil
+			let path = ((isKnown ? [setting] : []) + [usual] + (2...100).map { "\(usual) \($0)" }).first { [taken] in
+				Self.isUsable($0, isFolder: role?.isFolder == true, companions: Self.companions(of: role), taken: taken,
+					currentPath: Self.isShared(role) ? nil : currentPath)
 			}
 
 			guard let path else {
@@ -194,8 +206,10 @@ struct RestorePlan {
 	}
 
 	/// The server doesn't use the folder of another one.
-	private mutating func nameAttachments(mark: String?) {
-		let name: String = config.string(forKey: Self.settingsOfAttachments)
+	private mutating func nameAttachments(mark: String?, standard: String) throws {
+		let setting: String = config.string(forKey: Self.settingsOfAttachments)
+		// The server takes the usual one as well if this is no name.
+		let name = setting.isEmpty || setting.hasPrefix(".") || setting.contains("/") ? standard : setting
 		let names: Set<String>, path = name + "/" + ServerFiles.markOfAttachments
 		let otherMark: String?
 
@@ -203,7 +217,7 @@ struct RestorePlan {
 			let prefix = Backup.Role.files.name + "/", paths = reader.entries.lazy.map(\.path)
 
 			names = Set(paths.filter { $0.hasPrefix(prefix) && !$0.dropFirst(prefix.count).contains("/") }.map { $0.dropFirst(prefix.count).lowercased() })
-			otherMark = paths.contains(prefix + path) ? ServerFiles.mark(at: reader.folder + "/" + prefix + path) : nil
+			otherMark = try reader.mark(at: prefix + path)
 		} else {
 			names = Set(((try? FileManager.default.contentsOfDirectory(atPath: filesPath)) ?? []).map { $0.lowercased() })
 			otherMark = ServerFiles.mark(at: filesPath + "/" + path)
@@ -211,6 +225,8 @@ struct RestorePlan {
 
 		if names.contains(name.lowercased()), mark == nil || otherMark != mark {
 			changes[Self.settingsOfAttachments] = (2...).lazy.map { "\(name) \($0)" }.first { !names.contains($0.lowercased()) }
+		} else if name != setting {
+			changes[Self.settingsOfAttachments] = name
 		}
 	}
 
@@ -235,9 +251,14 @@ struct RestorePlan {
 				if role.isFolder {
 					try reader.copyFolder(role, to: path, copier)
 				} else if role == .settings {
-					try createConfig(at: path, copier)
+					try createConfig(at: path)
+					copier.progress.completedUnitCount += Int64(settings.size)
 				} else {
 					try reader.copy(reader.entry(of: role)!, to: path, copier)
+				}
+
+				if role == .users || role == .groups {
+					try BackupAccounts.confine(at: path, isGroup: role == .groups)
 				}
 
 				if role == .database {
@@ -247,16 +268,8 @@ struct RestorePlan {
 		}
 	}
 
-	private func createConfig(at path: String, _ copier: FileCopier) throws {
-		try reader.copy(reader.entry(of: .settings)!, to: path, copier)
-
-		let data = try Data(contentsOf: URL(filePath: path))
-
-		if String(data: data, encoding: .utf8) == nil {
-			try Data((String(data: data, encoding: .isoLatin1) ?? "").utf8).write(to: URL(filePath: path))
-		}
-
-		let config = try WCConfig(contentsOfFile: path)
+	private func createConfig(at path: String) throws {
+		let config = try settings.createConfig(at: path)
 
 		WCInstaller.setUserOf(config)
 		changes.forEach { config.setString($1, forKey: $0) }
@@ -270,7 +283,7 @@ struct RestorePlan {
 		let path = folder.appending(path: "wired.conf").path, failure = String(localized: "The settings in the backup can’t be used")
 		var status: Int32 = -1
 
-		try createConfig(at: path, FileCopier(progress: Progress()))
+		try createConfig(at: path)
 
 		do {
 			try WCServer.shared().checkPort(config.int(forKey: "port"))

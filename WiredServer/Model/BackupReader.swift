@@ -88,9 +88,9 @@ struct BackupReader: Sendable {
 
 	private static func isPath(_ path: String, of role: Backup.Role) -> Bool {
 		switch role {
-		case .files: path == role.name || path.hasPrefix(role.name + "/")
+		case .files: path == role.name || path.hasPrefix(role.name + "/") && !path.split(separator: "/").contains { Files.isAttributes(String($0)) }
 		case .pictures: path.hasPrefix(role.name + "/") && path.split(separator: "/").count == 2
-		case .banner: path.wholeMatch(of: /banner(\.[A-Za-z0-9]+)?/) != nil
+		case .banner: path == Backup.nameOfBanner(at: path)
 		default: path == role.name
 		}
 	}
@@ -108,7 +108,7 @@ struct BackupReader: Sendable {
 		entries.reduce(0) { $0 + (($1.role == .files) == isFile ? $1.contents?.size ?? 0 : 0) }
 	}
 
-	func path(of entry: Entry) -> String {
+	private func path(of entry: Entry) -> String {
 		folder + "/" + entry.path
 	}
 
@@ -121,7 +121,7 @@ struct BackupReader: Sendable {
 				var information = stat()
 
 				guard lstat(path, &information) == 0, information.st_mode & S_IFMT == (entry.contents == nil ? S_IFDIR : S_IFREG),
-					entry.contents.map({ $0.size == UInt64(information.st_size) }) ?? true else { throw Self.damage(entry.path) }
+					entry.contents.map({ $0.size == UInt64(information.st_size) }) ?? true, !Files.isAlias(path) else { throw Self.damage(entry.path) }
 			} else {
 				try compare(entry) { try copier.contents(of: path) }
 			}
@@ -132,6 +132,29 @@ struct BackupReader: Sendable {
 		try compare(entry) {
 			try entry.role == .files ? copier.copyWithAttributes(path(of: entry), to: newPath) : copier.copyPrivately(path(of: entry), to: newPath)
 		}
+
+		// The server would share what it leads to. No checksum tells it.
+		if Files.isAlias(newPath) { throw Self.damage(entry.path) }
+	}
+
+	/// Whoever has it can give another file at the next time, also if it was compared before: it may be on a server of somebody else.
+	func data(of entry: Entry) throws -> Data {
+		var data = Data()
+
+		try compare(entry) {
+			let file = try FileCopier(progress: Progress()).data(of: path(of: entry))
+
+			data = file.data
+
+			return file.contents
+		}
+
+		return data
+	}
+
+	/// What such a file says, or `nil` if there is none.
+	func mark(at path: String) throws -> String? {
+		try entries.first { $0.path == path && $0.contents != nil }.map { try ServerFiles.mark(in: data(of: $0)) }
 	}
 
 	/// All that are for a folder of the server.
