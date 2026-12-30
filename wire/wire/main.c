@@ -452,7 +452,7 @@ void wr_runloop_run_until_input(void) {
 	wi_time_interval_t			interval;
 	
 	if(ping_interval == 0.0)
-		ping_interval = wi_time_interval();
+		ping_interval = wi_monotonic_time_interval();
 	
 	wr_runloop_input = false;
 	
@@ -461,7 +461,7 @@ void wr_runloop_run_until_input(void) {
 		
 		wr_transfers_stop_stalled();
 		
-		interval = wi_time_interval();
+		interval = wi_monotonic_time_interval();
 		
 		if(wr_connected && interval - ping_interval > 60.0) {
 			wr_send_ping(WR_REQUEST_NONE);
@@ -485,13 +485,13 @@ wi_boolean_t wr_runloop_run_for_message(uint32_t message, wi_time_interval_t tim
 		return false;
 	
 	array		= wi_array_init_with_data(wi_array_alloc(), wr_runloop_signal_socket, wr_socket, NULL);
-	deadline	= wi_time_interval() + timeout;
+	deadline	= wi_monotonic_time_interval() + timeout;
 	
 	wr_runloop_awaited_message = message;
 	wr_runloop_received = false;
 	
 	while(wr_running && wr_connected && wr_runloop_awaited_message != 0) {
-		interval = deadline - wi_time_interval();
+		interval = deadline - wi_monotonic_time_interval();
 		
 		if(interval <= 0.0)
 			break;

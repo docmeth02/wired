@@ -625,7 +625,7 @@ wr_request_t wr_request_number(void) {
 /* the request is what the commands after this one are for */
 void wr_send_ping(wr_request_t request) {
 	if(request == WR_REQUEST_PING)
-		wr_ping_time = wi_time_interval();
+		wr_ping_time = wi_monotonic_time_interval();
 	
 	wi_mutable_array_add_data(wr_requests, wi_number_with_integer(request));
 	wr_sent_request = (request == WR_REQUEST_PING) ? WR_REQUEST_NONE : request;
@@ -792,7 +792,7 @@ static void wr_msg_202(wi_array_t *arguments) {
 	
 	if(request == WR_REQUEST_PING) {
 		wr_wprintf_prefix(wr_console_window, WI_STR("Ping reply after %.2fms"),
-			(wi_time_interval() - wr_ping_time) * 1000.0);
+			(wi_monotonic_time_interval() - wr_ping_time) * 1000.0);
 		
 		request = WR_REQUEST_NONE;
 	}

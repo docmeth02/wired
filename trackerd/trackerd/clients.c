@@ -68,7 +68,7 @@ wt_client_t * wt_client_init_with_socket(wt_client_t *client, wi_socket_t *socke
 	client->socket			= wi_retain(socket);
 	client->state			= WT_CLIENT_STATE_CONNECTED;
 	client->ip				= wi_retain(wi_address_string(wi_socket_address(socket)));
-	client->connect_time	= wi_time_interval();
+	client->connect_time	= wi_monotonic_time_interval();
 	
 	return client;
 }

@@ -6,6 +6,8 @@ import os
 import re
 import signal
 import socket
+import struct
+import time
 
 import client
 from harness import CERTIFICATE, DaemonTestCase, wait_until
@@ -215,6 +217,40 @@ class TrackerTest(DaemonTestCase):
         tracker.restart()
         entry, = self.servers(tracker)
         self.assertEqual(("n" * 255, "d" * 255), (entry["name"], entry["description"]))
+
+    def test_dates_in_the_servers_file(self):
+        """Other versions read them as well. 0 stands for never."""
+        tracker = self.start_tracker()
+
+        def dates():
+            with open(tracker.path("servers"), "rb") as file:
+                return struct.unpack_from("dd", file.read(), 8 + 48)
+
+        def is_now(date):
+            return abs(date - time.time()) < 20
+
+        key = self.register(tracker)
+        updated, registered = dates()
+        self.assertEqual((0.0, True), (updated, is_now(registered)))
+        self.update(tracker, key, 12, 1, 1, 0, 0)
+        wait_until(lambda: self.servers(tracker)[0]["users"] == "12")
+        tracker.restart()
+        self.assertEqual((True, True), tuple(map(is_now, dates())))
+        # The update before the restart still counts.
+        self.update(tracker, key, 13, 1, 1, 0, 0)
+        wait_until(lambda: self.servers(tracker) == [])
+
+    def test_set_clock(self):
+        """The servers that are listed do not depend on it."""
+        trackers = [self.start_tracker({"min update time": limit}, start=False) for limit in (300, 1)]
+        for tracker, hours in zip(trackers, (2, -2)):
+            set_clock = self.start_with_clock(tracker)
+            self.register(tracker)
+            set_clock(hours)
+        started = time.monotonic()
+        wait_until(lambda: self.servers(trackers[1]) == [], timeout=75)     # the tracker looks once a minute
+        time.sleep(max(0, started + 65 - time.monotonic()))
+        self.assertEqual(1, len(self.servers(trackers[0])))
 
     def test_damaged_servers_file(self):
         for content in (b"", b"WTSV", b"nonsense", b"WTSV\x01\x00\x00\x00" + b"\xff" * 5000):

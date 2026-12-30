@@ -591,7 +591,7 @@ static void wd_execute_command(wi_string_t *buffer) {
 	}
 
 	if(wd_commands[index].activate) {
-		wd_user_set_idle_time(user, wi_time_interval());
+		wd_user_restart_idle_time(user);
 
 		if(wd_user_is_idle(user)) {
 			wd_user_set_idle(user, false);

@@ -369,7 +369,7 @@ void wt_write_status(wi_boolean_t force) {
 	if(wt_status_stopped)
 		return;
 	
-	interval = wi_time_interval();
+	interval = wi_monotonic_time_interval();
 
 	if(!force && interval - update < 1.0)
 		return;

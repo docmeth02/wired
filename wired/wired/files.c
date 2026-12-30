@@ -1101,7 +1101,7 @@ static void wd_files_index_files_folder(wd_settings_t *settings) {
 	
 	wi_log_info(WI_STR("Indexing files..."));
 
-	interval = wi_time_interval();
+	interval = wi_monotonic_time_interval();
 
 	wd_files_index_files = 0;
 	wd_files_index_directories = 0;
@@ -1156,7 +1156,7 @@ static void wd_files_index_files_folder(wd_settings_t *settings) {
 				: "directories",
 			wd_files_string_for_bytes(wd_files_index_size),
 			wd_files_index_size,
-			wi_time_interval() - interval);
+			wi_monotonic_time_interval() - interval);
 	} else {
 		wi_log_warn(WI_STR("Could not rename %@ to %@: %m"),
 			path, settings->index);

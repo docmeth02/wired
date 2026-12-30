@@ -29,6 +29,7 @@
 
 #include "config.h"
 
+#include <math.h>
 #include <string.h>
 #include <wired/wired.h>
 
@@ -94,6 +95,8 @@ static wt_server_t *					wt_server_init_with_packed(wt_server_t *, wt_server_pac
 static wi_string_t *					wt_server_copy_packed_string(const char *, size_t);
 static wt_server_packed_t				wt_server_packed(wt_server_t *);
 static wi_time_interval_t				wt_server_age(wt_server_t *);
+static wi_time_interval_t				wt_server_date_with_time(wi_time_interval_t);
+static wi_time_interval_t				wt_server_time_with_date(wi_time_interval_t);
 
 
 static wi_timer_t						*wt_servers_timer;
@@ -277,7 +280,7 @@ static void wt_update_servers(wi_timer_t *timer) {
 		
 		/* its updates may have been among those that were not read */
 		if(age <= WT_SERVERS_REGISTER_INTERVAL + wt_settings->minupdatetime &&
-		   wi_time_interval() - server->missed_time <= wt_settings->minupdatetime)
+		   wi_monotonic_time_interval() - server->missed_time <= wt_settings->minupdatetime)
 			continue;
 		
 		if(age > wt_settings->minupdatetime) {
@@ -392,7 +395,7 @@ void wt_servers_update_server(wi_string_t *client, wi_array_t *arguments, wi_str
 	wt_server_t			*server;
 	wi_time_interval_t	interval;
 	
-	interval = wi_time_interval();
+	interval = wi_monotonic_time_interval();
 	
 	wi_dictionary_wrlock(wt_servers);
 	
@@ -402,7 +405,7 @@ void wt_servers_update_server(wi_string_t *client, wi_array_t *arguments, wi_str
 	if(!server || !wi_is_equal(server->client, client) || wi_set_contains_data(server->datagrams, digest))
 		goto end;
 	
-	if(server->update_time > 0.0 && interval - server->update_time < wt_settings->maxupdatetime) {
+	if(interval - server->update_time < wt_settings->maxupdatetime) {
 		wi_log_warn(WI_STR("Deleting \"%@\" with URL %@: Last update %.0f seconds ago considered too quick"),
 			server->name, server->url, interval - server->update_time);
 		
@@ -450,7 +453,7 @@ void wt_servers_miss_updates_from_client(wi_string_t *client) {
 	
 	while((server = wi_enumerator_next_data(enumerator))) {
 		if(wi_is_equal(server->client, client))
-			server->missed_time = wi_time_interval();
+			server->missed_time = wi_monotonic_time_interval();
 	}
 	
 	wi_dictionary_unlock(wt_servers);
@@ -561,7 +564,9 @@ wt_server_t * wt_server_alloc(void) {
 
 
 wt_server_t * wt_server_init(wt_server_t *server) {
-	server->datagrams = wi_set_init(wi_mutable_set_alloc());
+	server->update_time	= -INFINITY;
+	server->missed_time	= -INFINITY;
+	server->datagrams	= wi_set_init(wi_mutable_set_alloc());
 	
 	return server;
 }
@@ -572,8 +577,8 @@ static wt_server_t * wt_server_init_with_packed(wt_server_t *server, wt_server_p
 	server = wt_server_init(server);
 	
 	server->key				= wt_server_copy_packed_string(server_packed->key, sizeof(server_packed->key));
-	server->update_time		= server_packed->update_time;
-	server->register_time	= server_packed->register_time;
+	server->update_time		= wt_server_time_with_date(server_packed->update_time);
+	server->register_time	= wt_server_time_with_date(server_packed->register_time);
 
 	server->ip				= wt_server_copy_packed_string(server_packed->ip, sizeof(server_packed->ip));
 	server->client			= wi_retain(wd_connections_client_for_ip(server->ip));
@@ -619,7 +624,20 @@ static void wt_server_dealloc(wi_runtime_instance_t *instance) {
 
 /* Seconds since the server was last heard of */
 static wi_time_interval_t wt_server_age(wt_server_t *server) {
-	return wi_time_interval() - (server->update_time > 0.0 ? server->update_time : server->register_time);
+	return wi_monotonic_time_interval() - (isfinite(server->update_time) ? server->update_time : server->register_time);
+}
+
+
+
+/* For the file, as the other clock may start again with the computer. There, 0 stands for never. */
+static wi_time_interval_t wt_server_date_with_time(wi_time_interval_t time) {
+	return isfinite(time) ? wi_time_interval() - (wi_monotonic_time_interval() - time) : 0.0;
+}
+
+
+
+static wi_time_interval_t wt_server_time_with_date(wi_time_interval_t date) {
+	return (date > 0.0) ? wi_monotonic_time_interval() - (wi_time_interval() - date) : -INFINITY;
 }
 
 
@@ -667,8 +685,8 @@ static wt_server_packed_t wt_server_packed(wt_server_t *server) {
 	memset(&server_packed, 0, sizeof(server_packed));
 
 	wi_strlcpy(server_packed.key, wi_string_cstring(server->key), sizeof(server_packed.key));
-	server_packed.update_time	= server->update_time;
-	server_packed.register_time	= server->register_time;
+	server_packed.update_time	= wt_server_date_with_time(server->update_time);
+	server_packed.register_time	= wt_server_date_with_time(server->register_time);
 
 	wi_strlcpy(server_packed.ip, wi_string_cstring(server->ip), sizeof(server_packed.ip));
 	server_packed.port			= server->port;
