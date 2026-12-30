@@ -162,6 +162,11 @@ final class Session: Identifiable {
 		didSet {
 			if ownPerson !== people[userID] {
 				ownPerson = people[userID]
+
+				// Nobody could read them before that was known.
+				if isMember {
+					eventLog.load()
+				}
 			}
 		}
 	}
