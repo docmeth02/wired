@@ -44,12 +44,17 @@ struct ServerRestore: Sendable {
 			try ServerDatabase.copy(copy, to: database)
 		}
 
-		func path(of role: Backup.Role) -> String { reader.folder + "/" + role.name }
+		// What is not in the list doesn't count.
+		func path(of role: Backup.Role) -> String { reader.entry(of: role).map(reader.path) ?? folder.appending(path: "none").path }
 
 		mark = ServerDatabase.markOfPictures(at: database)
 
-		if reader.entries.contains(where: { $0.role == .pictures }), mark == nil || mark != ServerFiles.mark(at: path(of: .pictures) + "/" + ServerFiles.markOfPictures) {
-			throw BackupReader.damage(Backup.Role.pictures.name)
+		if reader.entries.contains(where: { $0.role == .pictures }) {
+			let entry = reader.entries.first { $0.path == Backup.Role.pictures.name + "/" + ServerFiles.markOfPictures }
+
+			guard let entry, let mark, ServerFiles.mark(at: reader.path(of: entry)) == mark else {
+				throw BackupReader.damage(Backup.Role.pictures.name)
+			}
 		}
 
 		let plan = try RestorePlan(reader, mark: mark, server: ServerFiles(), filesPath: nil)

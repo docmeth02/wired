@@ -32,7 +32,7 @@ The app checks the backup before it asks you, and changes nothing if something i
 | In the backup, and the folder is missing or empty | They go there |
 | In the backup, and there are files already | These stay. The others go into a new folder beside it, with the date in its name, and this one is shared |
 
-A folder from the backup only gets files if it is in the data folder, in your home folder, in `/Users/Shared` or on another volume, and not in a hidden folder or in a folder `Library`.
+A folder from the settings of the backup only counts if it is in the data folder, in your home folder, in `/Users/Shared` or on another volume, and not in a hidden folder or in a folder `Library`. The app shows you which folder will be shared before it changes anything.
 
 ## Restoring without the app
 

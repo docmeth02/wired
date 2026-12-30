@@ -21,10 +21,10 @@ struct SharedFolders {
 		let path = Files.resolved(config.path(forKey: "files"))
 
 		guard includesFiles else {
-			return path == currentPath || isHarmless(path) && Self.isFolder(path) ? path : currentPath
+			return path == currentPath || isForDocuments(path) && Self.isFolder(path) ? path : currentPath
 		}
 
-		for path in [path, currentPath] where path == currentPath || isHarmless(path) && isForDocuments(path) {
+		for path in [path, currentPath] where path == currentPath || isForDocuments(path) {
 			let parent = (path as NSString).deletingLastPathComponent
 			let isVolume = Self.isFolder(path) && Files.volume(of: path) != Files.volume(of: parent)
 
@@ -43,18 +43,14 @@ struct SharedFolders {
 		return Files.freePath(dataPath + "/" + Backup.Role.files.name + " " + FileExchange.dateName())
 	}
 
-	/// The files of the server itself must not be shared, unless they are already.
-	private func isHarmless(_ path: String) -> Bool {
+	/// The settings could name any folder. Those of the server itself, of the system and of programs must not be shared, and the
+	/// system would run what lies in some of them.
+	private func isForDocuments(_ path: String) -> Bool {
 		if Files.isInside(dataPath, path) { return false }
 
-		guard path.hasPrefix(dataPath + "/") else { return true }
-
-		return !reservedNames.contains(path.dropFirst(dataPath.count + 1).split(separator: "/").first.map { $0.lowercased() } ?? "")
-	}
-
-	/// The system would run what lies in some other folders.
-	private func isForDocuments(_ path: String) -> Bool {
-		if path.hasPrefix(dataPath + "/") { return true }
+		if path.hasPrefix(dataPath + "/") {
+			return !reservedNames.contains(path.dropFirst(dataPath.count + 1).split(separator: "/").first.map { $0.lowercased() } ?? "")
+		}
 
 		return [Files.resolved(NSHomeDirectory()), "/Users/Shared", "/Volumes"].contains { folder in
 			path.hasPrefix(folder + "/")

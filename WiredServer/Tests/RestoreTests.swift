@@ -23,6 +23,13 @@ final class RestoreTests: ServerAppTestCase {
 		return outcome
 	}
 
+	/// The server writes its number when it is ready, some time after it was started.
+	private func pid() async throws -> String {
+		try await wait { !self.read("wired.pid").isEmpty }
+
+		return read("wired.pid")
+	}
+
 	/// Changes the list of the backup, whose checksums are right again afterwards.
 	private func manipulate(_ change: (inout [String: Any], inout [[String: Any]]) throws -> Void = { _, _ in }) throws {
 		let path = url.appending(path: "Backup.plist")
@@ -244,7 +251,7 @@ final class RestoreTests: ServerAppTestCase {
 		try backUp()
 		try await start(model)
 
-		let pid = read("wired.pid")
+		let pid = try await pid()
 		let unfinishedFolder = try FileExchange.createFolder(.prepared)
 
 		_ = try ServerRestore(url, progress: Progress()).prepare(in: unfinishedFolder, FileCopier(progress: Progress()))
@@ -264,6 +271,33 @@ final class RestoreTests: ServerAppTestCase {
 		XCTAssertEqual(try leftovers(), [])
 	}
 
+	/// The application was killed when everything was in its place, and the server not started yet.
+	func testInterruptionBeforeStart() async throws {
+		let model = try await makeServer(), users = read("users")
+
+		try backUp()
+		try write(users + "mira:::1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:0:0:0:0:1\n", to: "users")
+		try await start(model)
+
+		let replaced = try XCTUnwrap(restore().replaced.first)
+
+		try await stop(model)
+		try FileManager.default.moveItem(at: replaced, to: replaced.appendingPathExtension("replaced"))
+
+		let newModel = makeModel()
+
+		newModel.open()
+		try await wait { newModel.isLoaded && newModel.status.isRunning }
+		XCTAssertEqual(read("users"), users)
+		XCTAssertEqual(prompter.restored, [[replaced]])
+		XCTAssertEqual(prompter.recoveries, [])
+		XCTAssertTrue(try String(contentsOf: replaced.appending(path: "users"), encoding: .utf8).contains("mira:"))
+
+		let found = try await look(newModel, password: "secret")
+
+		XCTAssertEqual(found.chat, ["Hello", "Look"])
+	}
+
 	/// While the copies are made, the server is not disturbed.
 	func testCancelling() async throws {
 		let model = try await makeServer()
@@ -275,7 +309,7 @@ final class RestoreTests: ServerAppTestCase {
 		try backUp(includesFiles: true)
 		try await start(model)
 
-		let pid = read("wired.pid"), before = try contents(of: path("files"))
+		let pid = try await pid(), before = try contents(of: path("files"))
 		let restore = try ServerRestore(url, progress: Progress())
 
 		for limit in [0, 100_000, 5_000_000] as [Int64] {
@@ -531,6 +565,7 @@ final class RestoreTests: ServerAppTestCase {
 		try attempt { try manipulate { _, files in files.removeAll { $0["role"] as? String == "settings" } } }
 		try attempt { try manipulate { _, files in files.removeAll { $0["role"] as? String == "database" } } }
 		try attempt { try manipulate { list, _ in list["name"] = nil } }
+		try attempt { try manipulate { _, files in files.removeAll { ($0["path"] as? String)?.hasSuffix(".wired-pictures") == true } } }
 
 		try attempt("The backup is from a newer version of Wired Classic Server") { try manipulate { list, _ in list["format"] = 2 } }
 		try attempt("The backup is from a newer version of Wired Classic Server") { try manipulate { list, _ in list["version"] = "99.1" } }
@@ -553,6 +588,23 @@ final class RestoreTests: ServerAppTestCase {
 		}
 	}
 
+	/// They are neither counted nor read, whatever they are.
+	func testFilesThatAreNotInTheList() async throws {
+		_ = try await makeServer()
+		try backUp()
+		try manipulate { _, files in files.removeAll { ["groups", "banlist"].contains($0["role"] as? String) } }
+		try FileManager.default.removeItem(at: url.appending(path: "groups"))
+		XCTAssertEqual(mkfifo(url.path + "/groups", 0o600), 0)
+
+		let contents = try ServerRestore(url, progress: Progress()).contents
+
+		XCTAssertEqual(contents.counts.groups, 0)
+		XCTAssertEqual(contents.counts.bans, 0)
+		_ = try restore()
+		XCTAssertFalse(Files.exists(path("groups")))
+		XCTAssertFalse(Files.exists(path("banlist")))
+	}
+
 	/// Shared files are only compared while they are copied, and nothing has changed until then.
 	func testDamagedSharedFile() async throws {
 		let model = try await makeServer()
@@ -562,7 +614,7 @@ final class RestoreTests: ServerAppTestCase {
 		try Data("TEXT".utf8).write(to: url.appending(path: "files/Text.txt"))
 		try await start(model)
 
-		let pid = read("wired.pid"), users = read("users")
+		let pid = try await pid(), users = read("users")
 		let outcome = try ServerRestore(url, progress: Progress()).perform(progress: Progress())
 
 		XCTAssertEqual(outcome.errors.map(\.localizedDescription), ["The backup is damaged"])
@@ -739,8 +791,16 @@ final class RestoreTests: ServerAppTestCase {
 
 		XCTAssertEqual(place(home + "/" + name), Files.resolved(home) + "/" + name)
 		XCTAssertEqual(place("other"), Files.resolved(path("other")))
-		XCTAssertEqual(place("/usr/share", includesFiles: false), "/usr/share")
-		XCTAssertEqual(place("/usr/share/none", includesFiles: false), current)
+		XCTAssertEqual(place("/Users/Shared", includesFiles: false), current)
+
+		XCTAssertEqual(place("other", includesFiles: false), current)
+		try FileManager.default.createDirectory(atPath: path("other"), withIntermediateDirectories: false)
+		XCTAssertEqual(place("other", includesFiles: false), Files.resolved(path("other")))
+
+		for path in ["/", "/usr/share", "/etc", "/Applications", home, home + "/Library", home + "/.ssh", "etc", "."] {
+			XCTAssertEqual(place(path, includesFiles: false), current, path)
+		}
+
 		XCTAssertEqual(place(folder.path, includesFiles: false), current)
 	}
 
@@ -842,6 +902,7 @@ final class RestoreTests: ServerAppTestCase {
 
 			restored.open()
 			try await start(restored)
+			_ = try await pid()
 			try await stop(restored)
 			XCTAssertEqual(try query("SELECT COUNT(*) FROM boards WHERE NOT deleted", at: path("database")), "1")
 			try FileManager.default.removeItem(at: url)
