@@ -40,6 +40,7 @@ wi_string_t *						wd_storage_prepare_file(wi_string_t *, const void *, size_t, 
 wi_boolean_t						wd_storage_commit_file(wi_string_t *, wi_string_t *);
 void								wd_storage_discard_file(wi_string_t *);
 void								wd_storage_sync_folder(wi_string_t *);
+void								wd_storage_sync_folder_of_file(wi_string_t *);
 wi_string_t *						wd_storage_resolved_path(wi_string_t *);
 wi_boolean_t						wd_storage_can_replace_file(wi_string_t *);
 wi_boolean_t						wd_storage_copy_file(wi_string_t *, wi_string_t *, mode_t);

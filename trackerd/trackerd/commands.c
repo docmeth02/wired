@@ -118,7 +118,7 @@ void wt_command_loop_for_client(wt_client_t *client) {
 
 	wi_log_info(WI_STR("Disconnect from %@ after %.2fs"),
 		client->ip,
-		wi_time_interval() - client->connect_time);
+		wi_monotonic_time_interval() - client->connect_time);
 	
 	wi_release(input);
 	wi_release(pool);
@@ -409,7 +409,7 @@ failed:
 	server->key				= wi_retain(wi_string_sha1(wi_autorelease(wi_data_init_with_random_bytes(wi_data_alloc(), 1024))));
 	server->port			= wi_url_port(url);
 	server->bandwidth		= bandwidth;
-	server->register_time	= wi_time_interval();
+	server->register_time	= wi_monotonic_time_interval();
 	server->ip				= wi_retain(client->ip);
 	server->client			= wi_retain(server_client);
 	server->verified		= (passed && !failed);

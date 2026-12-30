@@ -374,10 +374,9 @@ static wi_boolean_t wt_tracker_allow_datagram_from_client(wi_string_t *client) {
 	wi_number_t			*number;
 	wi_integer_t		count;
 	
-	interval = wi_time_interval();
+	interval = wi_monotonic_time_interval();
 	
-	/* also if the clock was set back */
-	if(interval - wt_datagram_counts_time >= 1.0 || interval < wt_datagram_counts_time) {
+	if(interval - wt_datagram_counts_time >= 1.0) {
 		wi_mutable_dictionary_remove_all_data(wt_datagram_counts);
 		wt_datagram_counts_time = interval;
 	}

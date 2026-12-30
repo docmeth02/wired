@@ -2,13 +2,17 @@
 
 import datetime
 import os
+import sys
 import unicodedata
 import unittest
 
+import client
 from client import file_checksum
 from harness import DROPBOX, FILE, FOLDER, UPLOADS, DaemonTestCase
 
 UNICODE = "Grüße 你好 \U0001f600.txt"
+
+LONGEST_COMMENT = 65536
 
 ALL_FILES = {name: 1 for name in ("download", "upload", "upload_anywhere", "create_folders", "alter_files",
                                   "delete_files", "view_dropboxes")}
@@ -148,6 +152,46 @@ class FilesTest(DaemonTestCase):
         self.assertEqual("", admin.stat("/readme.txt")["comment"])
         self.assertEqual({"folder": "Grüße\nline 2"}, self.comments(server))
         self.assert_alive(server)
+
+    def test_long_comments(self):
+        """Clients drop messages of more than 131072 octets, and with it the information about the file. RFC 2 knows no error
+        for a comment, so what is too long is cut off, at the end of a character."""
+        server = self.start_server()
+        admin = self.login(server, "admin")
+        for comment, length in (("x" * LONGEST_COMMENT, LONGEST_COMMENT), ("x" * (LONGEST_COMMENT + 1), LONGEST_COMMENT),
+                                ("x" + "ü" * 100000, LONGEST_COMMENT - 1), ("ü" * 130000, LONGEST_COMMENT)):
+            with self.subTest(comment[:2], length=len(comment)):
+                if client.TAGGED and len(comment.encode()) > LONGEST_COMMENT:
+                    self.assertEqual([], admin.exchange("COMMENT", "/readme.txt", "before"))
+                    self.assert_error(542, admin, "COMMENT", "/readme.txt", comment)
+                    self.assertEqual("before", self.comments(server)["readme.txt"])
+                else:
+                    self.assertEqual([], admin.exchange("COMMENT", "/readme.txt", comment))
+                    expected = comment.encode()[:length].decode()
+                    self.assertTrue(expected == admin.stat("/readme.txt")["comment"])
+                    self.assertTrue(expected == self.comments(server)["readme.txt"])
+
+    def test_long_comments_of_older_versions(self):
+        """They stay as they are in the file, also when it is moved, and are only cut for the answer."""
+        server = self.start_server(files={"files/.wired/comments": b"readme.txt\x1c" + "ü".encode() * 100000 + b"\x1d" +
+                                                                   b"folder\x1c" + b"\xff" * 100000 + b"\x1d"})
+        for user in ("admin", "guest"):
+            session = self.login(server, user)
+            self.assertTrue("ü" * (LONGEST_COMMENT // 2) == session.stat("/readme.txt")["comment"])
+            self.assertTrue("\ufffd" * (LONGEST_COMMENT // 3) == session.stat("/folder")["comment"])
+        self.assertEqual([], self.login(server, "admin").exchange("MOVE", "/readme.txt", "/folder/moved.txt"))
+        self.assertTrue("ü" * 100000 == self.comments(server, "folder")["moved.txt"])
+
+    def test_comments_for_impossible_names(self):
+        """It succeeds for a file that does not exist, but its name has to be one that the file system allows."""
+        server = self.start_server()
+        admin = self.login(server, "admin")
+        longest = "ü" * (255 if sys.platform == "darwin" else 127)
+        self.assertEqual([], admin.exchange("COMMENT", "/" + longest, "text"))
+        for name in (longest + "ü", "x" * 1000, "x" * 200000):
+            for comment in ("text", ""):
+                self.assert_error(520, admin, "COMMENT", "/" + name, comment)
+        self.assertEqual({longest: "text"}, self.comments(server))
 
     def test_long_names_in_the_log(self):
         """Whoever has no privilege can't fill the log with a few commands."""

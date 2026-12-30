@@ -125,6 +125,9 @@ struct _wd_picture {
 };
 typedef struct _wd_picture				wd_picture_t;
 
+/* returns false with the reason if it fails */
+typedef wi_boolean_t					wd_pictures_file_func_t(wd_store_picture_t *, wi_string_t **);
+
 
 static void								wd_picture_dealloc(wi_runtime_instance_t *);
 static wd_picture_t *					wd_pictures_picture_with_number(uint64_t);
@@ -141,7 +144,7 @@ static void								wd_pictures_make_room(void);
 static wi_boolean_t						wd_pictures_space(int64_t *, int64_t, wi_string_t **);
 static wd_picture_t *					wd_pictures_take_oldest(wi_string_t *, uint64_t);
 static void								wd_pictures_forget(wd_picture_t *);
-static wi_boolean_t						wd_pictures_remove_file_of_picture(wd_store_picture_t *);
+static wi_boolean_t						wd_pictures_remove_file_of_picture(wd_store_picture_t *, wi_string_t **);
 static wi_boolean_t						wd_pictures_file_was_deleted(wd_store_picture_t *);
 static wi_boolean_t						wd_pictures_files_were_checked(void);
 static void								wd_pictures_news_have_changed(wd_store_picture_t *, wi_boolean_t *);
@@ -188,6 +191,10 @@ static wi_boolean_t						wd_pictures_open(wd_transfer_t *);
 static void								wd_pictures_send_end(wd_transfer_t *, uint32_t, const wd_picture_header_t *);
 static void								wd_pictures_add_dimensions(wd_message_t *, uint32_t, uint32_t);
 
+static wi_boolean_t						wd_pictures_enumerate_files_of_board(uint64_t, wd_pictures_file_func_t *);
+static wi_boolean_t						wd_pictures_can_remove_file_of_picture(wd_store_picture_t *, wi_string_t **);
+static wi_boolean_t						wd_pictures_remove_file_of_picture_on_board(wd_store_picture_t *, wi_string_t **);
+
 static wi_string_t *					wd_pictures_visible_path(wd_store_picture_t *);
 static wi_string_t *					wd_pictures_attribute(wi_array_t *, wi_boolean_t);
 static wi_string_t *					wd_pictures_fallback_lines(wi_array_t *, wi_boolean_t);
@@ -216,6 +223,9 @@ static wi_boolean_t						wd_pictures_folder_was_refused;
    the start and by the thread for pictures */
 static wi_uinteger_t					wd_pictures_remaining_count;
 static int64_t							wd_pictures_remaining_size;
+
+/* the same for files that should not be public any more */
+static wi_uinteger_t					wd_pictures_remaining_files_count;
 
 /* where the files were checked, as nobody has deleted what was missing by then */
 static wd_attachments_place_t			wd_pictures_checked_place;
@@ -553,8 +563,9 @@ static void wd_pictures_check_files(void) {
 	wi_array_t				*pictures;
 	wd_store_picture_t		*picture;
 	wd_attachments_place_t	place;
+	wi_string_t				*error, *first_error = NULL;
 	uint64_t				number = 0;
-	wi_uinteger_t			i;
+	wi_uinteger_t			i, remaining_count = 0;
 	wi_boolean_t			news_have_changed = false;
 	
 	if(!wd_pictures_are_prepared)
@@ -578,9 +589,19 @@ static void wd_pictures_check_files(void) {
 			
 			switch(wd_attachments_state(picture->file)) {
 				case WD_ATTACHMENT_FOUND:
-					if((!wd_attachments_are_enabled() || (picture->board > 0 && wd_boards_board_is_restricted(picture->board))) &&
-					   wd_pictures_remove_file_of_picture(picture))
+					if(wd_attachments_are_enabled() && (picture->board == 0 || !wd_boards_board_is_restricted(picture->board)))
+						break;
+					
+					error = NULL;
+					
+					if(wd_pictures_remove_file_of_picture(picture, &error)) {
 						wd_pictures_news_have_changed(picture, &news_have_changed);
+					} else {
+						remaining_count++;
+						
+						if(!first_error)
+							first_error = wi_retain(error);
+					}
 					break;
 				
 				case WD_ATTACHMENT_DELETED:
@@ -600,6 +621,12 @@ static void wd_pictures_check_files(void) {
 		wi_pool_drain(pool);
 	}
 	
+	if(remaining_count > wd_pictures_remaining_files_count)
+		wi_log_error(WI_STR("Could not delete %lu files that are not public any more, which is tried again: %@"), remaining_count, first_error);
+	
+	wd_pictures_remaining_files_count = remaining_count;
+	
+	wi_release(first_error);
 	wi_release(pool);
 	
 	if(news_have_changed)
@@ -777,9 +804,19 @@ static void wd_pictures_forget(wd_picture_t *picture) {
 
 
 
-/* If the file can't be deleted, it is found later as one without a picture */
-static wi_boolean_t wd_pictures_remove_file_of_picture(wd_store_picture_t *picture) {
-	return (wd_store_clear_file_of_picture(picture->number) && wd_pictures_remove_attachment(picture->file));
+/* Returns false if the file may still be there. As long as the database knows it, this is tried again. If it fails although it
+   looked possible, the file is found later as one without a picture. */
+static wi_boolean_t wd_pictures_remove_file_of_picture(wd_store_picture_t *picture, wi_string_t **error) {
+	if(!wd_attachments_can_remove(picture->file, error))
+		return false;
+	
+	if(!wd_store_clear_file_of_picture(picture->number)) {
+		*error = WI_STR("The database can't be changed");
+		
+		return false;
+	}
+	
+	return wd_attachments_remove(picture->file, error);
 }
 
 
@@ -2068,14 +2105,29 @@ void wd_pictures_were_delivered(wi_array_t *pictures, wi_array_t *users, wd_cid_
 
 
 
-/* Before it is announced that not everybody can read the board any more. The news file is not written here. */
-void wd_pictures_remove_files_of_board(uint64_t board) {
+/* So that nothing has to be changed if the files would stay */
+wi_boolean_t wd_pictures_can_remove_files_of_board(uint64_t board) {
+	return wd_pictures_enumerate_files_of_board(board, wd_pictures_can_remove_file_of_picture);
+}
+
+
+
+/* Before it is announced that not everybody can read the board any more. The news file is not written here. Returns false if
+   a file may still be there. */
+wi_boolean_t wd_pictures_remove_files_of_board(uint64_t board) {
+	return wd_pictures_enumerate_files_of_board(board, wd_pictures_remove_file_of_picture_on_board);
+}
+
+
+
+/* With all of them, also if the function has returned false for one. Then the first error is logged, and the result is false. */
+static wi_boolean_t wd_pictures_enumerate_files_of_board(uint64_t board, wd_pictures_file_func_t *function) {
 	wi_pool_t			*pool;
 	wi_array_t			*pictures;
+	wi_string_t			*error, *first_error = NULL;
 	wd_store_picture_t	*picture;
 	uint64_t			number = 0;
-	wi_uinteger_t		i;
-	wi_boolean_t		news_have_changed = false;
+	wi_uinteger_t		i, failed_count = 0;
 	
 	pool = wi_pool_init(wi_pool_alloc());
 	
@@ -2083,15 +2135,45 @@ void wd_pictures_remove_files_of_board(uint64_t board) {
 		for(i = 0; i < wi_array_count(pictures); i++) {
 			picture	= WI_ARRAY(pictures, i);
 			number	= picture->number;
+			error	= NULL;
 			
-			if(picture->board == board && wd_pictures_remove_file_of_picture(picture))
-				wd_pictures_news_have_changed(picture, &news_have_changed);
+			if(picture->board == board && !(*function)(picture, &error)) {
+				failed_count++;
+				
+				if(!first_error)
+					first_error = wi_retain(error);
+			}
 		}
 		
 		wi_pool_drain(pool);
 	}
 	
+	if(failed_count > 0)
+		wi_log_error(WI_STR("Could not delete the public files of %lu pictures on board %llu: %@"), failed_count, board, first_error);
+	
+	wi_release(first_error);
 	wi_release(pool);
+	
+	return (pictures && failed_count == 0);
+}
+
+
+
+static wi_boolean_t wd_pictures_can_remove_file_of_picture(wd_store_picture_t *picture, wi_string_t **error) {
+	return wd_attachments_can_remove(picture->file, error);
+}
+
+
+
+static wi_boolean_t wd_pictures_remove_file_of_picture_on_board(wd_store_picture_t *picture, wi_string_t **error) {
+	wi_boolean_t	news_have_changed;
+	
+	if(!wd_pictures_remove_file_of_picture(picture, error))
+		return false;
+	
+	wd_pictures_news_have_changed(picture, &news_have_changed);
+	
+	return true;
 }
 
 

@@ -107,7 +107,7 @@ void wr_runloop_download_callback(wi_socket_t *socket) {
 	remote_path = wi_array_first_data(transfer->remote_paths);
 	
 	if(bytes > 0) {
-		transfer->activity_time = wi_time_interval();
+		transfer->activity_time = wi_monotonic_time_interval();
 		
 		if((wi_file_offset_t) bytes > transfer->file_size - transfer->file_transferred) {
 			wr_printf_prefix(WI_STR("Transfer of \"%@\" failed: The server sent more than the size of the file"),
@@ -200,7 +200,7 @@ void wr_runloop_upload_callback(wi_socket_t *socket) {
 		return;
 	}
 	
-	transfer->activity_time = wi_time_interval();
+	transfer->activity_time = wi_monotonic_time_interval();
 	transfer->file_transferred += bytes;
 	transfer->total_transferred += bytes;
 	wr_transferred_bytes += bytes;
@@ -274,7 +274,7 @@ void wr_transfers_stop_stalled(void) {
 	
 	while((transfer = wi_enumerator_next_data(enumerator))) {
 		if(transfer->state == WR_TRANSFER_RUNNING &&
-		   wi_time_interval() - transfer->activity_time > WR_TRANSFERS_TIMEOUT) {
+		   wi_monotonic_time_interval() - transfer->activity_time > WR_TRANSFERS_TIMEOUT) {
 			wr_printf_prefix(WI_STR("Transfer of \"%@\" failed: No data for %.0f seconds"),
 				wi_array_first_data(transfer->remote_paths), WR_TRANSFERS_TIMEOUT);
 			
@@ -868,7 +868,7 @@ void wr_transfer_open(wr_transfer_t *transfer, wi_file_offset_t offset, wi_strin
 	transfer->total_offset		+= offset;
 	transfer->file_transferred	= offset;
 	transfer->total_transferred	+= offset;
-	transfer->start_time		= wi_time_interval();
+	transfer->start_time		= wi_monotonic_time_interval();
 	transfer->activity_time		= transfer->start_time;
 	transfer->socket			= wi_socket_init_with_address(wi_socket_alloc(), address, WI_SOCKET_TCP);
 	

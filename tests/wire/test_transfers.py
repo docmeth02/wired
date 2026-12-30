@@ -56,6 +56,20 @@ class DownloadTest(WireTestCase):
         wire.transfer("/get big.bin", "completed")
         self.assertEqual(data, self.read("Downloads/big.bin"))
 
+    def test_set_clock(self):
+        """A transfer does not look as if nothing had come for an hour."""
+        data = content(100000)
+        clock = self.path("clock")
+        _, wire = self.start_connected(config={"total download speed": 20000}, files={"files/slow.bin": data},
+                                       **self.clock_environment(clock))
+        wire.transfer("/get slow.bin", "Starting transfer")
+        partial = self.path("Downloads/slow.bin.WiredTransfer")
+        harness.wait_until(lambda: os.path.exists(partial) and os.path.getsize(partial) > 0)
+        self.set_clock(clock, 1)
+        wire.sync()         # looks for stalled transfers before the next data comes
+        wire.expect('"/slow.bin" completed')
+        self.assertEqual(data, self.read("Downloads/slow.bin"))
+
     def test_stop_and_continue(self):
         data = content(4 * MEGABYTE)
         _, wire = self.start_connected(config={"total download speed": MEGABYTE}, files={"files/big.bin": data})

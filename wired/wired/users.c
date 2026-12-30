@@ -155,7 +155,7 @@ struct _wd_user {
 	
 	wi_time_interval_t					login_time;
 	wi_time_interval_t					login_start;
-	wi_time_interval_t					idle_time;
+	wi_time_interval_t					idle_start;
 	
 	wi_mutable_array_t					*transfers_queue;
 	wi_uinteger_t						downloads;
@@ -228,14 +228,12 @@ void wd_users_schedule(void) {
 static void wd_users_update_idle(wi_timer_t *timer) {
 	wi_enumerator_t		*enumerator;
 	wd_user_t			*user;
-	wi_time_interval_t	interval;
 
-	interval = wi_time_interval();
 	enumerator = wi_array_data_enumerator(wd_users_all_users());
 	
 	while((user = wi_enumerator_next_data(enumerator))) {
 		if(wd_user_state(user) == WD_USER_LOGGED_IN && !wd_user_is_idle(user) &&
-		   wd_user_idle_time(user) + wd_settings->idletime < interval) {
+		   wd_user_idle_duration(user) > wd_settings->idletime) {
 			wd_user_set_idle(user, true);
 			wd_user_broadcast_status(user);
 		}
@@ -288,6 +286,26 @@ wi_array_t * wd_users_all_users(void) {
 	wi_dictionary_unlock(wd_users);
 	
 	return users;
+}
+
+
+
+/* Whether somebody is logged in as a member with it. Without a copy, as this is asked for many accounts. */
+wi_boolean_t wd_users_member_is_logged_in(wi_string_t *login) {
+	wi_enumerator_t		*enumerator;
+	wd_user_t			*user;
+	wi_boolean_t		result = false;
+	
+	wi_dictionary_rdlock(wd_users);
+	
+	enumerator = wi_dictionary_data_enumerator(wd_users);
+	
+	while(!result && (user = wi_enumerator_next_data(enumerator)))
+		result = (wd_user_state(user) == WD_USER_LOGGED_IN && wd_user_is_member(user) && wi_is_equal(wd_user_login(user), login));
+	
+	wi_dictionary_unlock(wd_users);
+	
+	return result;
 }
 
 
@@ -387,7 +405,7 @@ static wd_user_t * wd_user_init_with_socket(wd_user_t *user, wi_socket_t *socket
 	/* finding the hostname may have taken a while */
 	user->login_time		= wi_time_interval();
 	user->login_start		= wi_monotonic_time_interval();
-	user->idle_time			= user->login_time;
+	user->idle_start		= user->login_start;
 	
 	user->user_lock			= wi_recursive_lock_init(wi_recursive_lock_alloc());
 	user->session			= wi_retain(wd_identity_random());
@@ -963,14 +981,22 @@ wi_string_t * wd_user_image(wd_user_t *user) {
 
 
 
-void wd_user_set_idle_time(wd_user_t *user, wi_time_interval_t idle_time) {
-	WD_USER_SET_VALUE(user, user->idle_time, idle_time);
+void wd_user_restart_idle_time(wd_user_t *user) {
+	WD_USER_SET_VALUE(user, user->idle_start, wi_monotonic_time_interval());
 }
 
 
 
+/* How long the user has done nothing, whatever happens to the clock */
+wi_time_interval_t wd_user_idle_duration(wd_user_t *user) {
+	WD_USER_RETURN_VALUE(user, wi_monotonic_time_interval() - user->idle_start);
+}
+
+
+
+/* Since when, by the clock as it is set now */
 wi_time_interval_t wd_user_idle_time(wd_user_t *user) {
-	WD_USER_RETURN_VALUE(user, user->idle_time);
+	return wi_time_interval() - wd_user_idle_duration(user);
 }
 
 

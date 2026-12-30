@@ -178,6 +178,25 @@ wi_boolean_t wd_attachments_create_file(wi_string_t *source, wi_string_t *file) 
 
 
 
+/* Returns false with the reason if wd_attachments_remove() would fail, as far as this can be known before */
+wi_boolean_t wd_attachments_can_remove(wi_string_t *file, wi_string_t **error) {
+	wi_string_t		*path = wd_attachments_path(file);
+	
+	if(wd_attachments_state(file) != WD_ATTACHMENT_FOUND)
+		return true;
+	
+	/* what the file permits does not matter, unless it is locked */
+	if(faccessat(AT_FDCWD, wi_string_cstring(wi_string_by_deleting_last_path_component(path)), W_OK | X_OK, AT_EACCESS) == 0 &&
+	   (faccessat(AT_FDCWD, wi_string_cstring(path), W_OK, AT_EACCESS) == 0 || errno != EPERM))
+		return true;
+	
+	*error = wi_string_with_format(WI_STR("%@: %s"), path, strerror(errno));
+	
+	return false;
+}
+
+
+
 /* Returns false with what has failed if the file is still there. What is in a folder that is gone or that belongs to somebody
    else is not waited for, as it may never come back. */
 wi_boolean_t wd_attachments_remove(wi_string_t *file, wi_string_t **error) {

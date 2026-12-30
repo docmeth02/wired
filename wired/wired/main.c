@@ -246,8 +246,12 @@ int main(int argc, const char **argv) {
 	
 	wi_release(arguments);
 	
-	/* these would end the server before it can handle them */
+	/* these would end the server before it can handle them. If they are ignored, as with nohup, macOS drops them also while
+	   somebody waits for them. */
 	wi_thread_block_signals(SIGHUP, SIGUSR1, SIGUSR2, 0);
+	signal(SIGHUP, SIG_DFL);
+	signal(SIGUSR1, SIG_DFL);
+	signal(SIGUSR2, SIG_DFL);
 	
 	/* change directory */
 	if(!wi_fs_change_directory(root_path))
@@ -499,7 +503,7 @@ void wd_write_status(wi_boolean_t force) {
 	if(wd_status_stopped)
 		return;
 	
-	interval = wi_time_interval();
+	interval = wi_monotonic_time_interval();
 
 	if(!force && interval - update < 1.0)
 		return;

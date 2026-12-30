@@ -226,6 +226,16 @@ void wd_storage_sync_folder(wi_string_t *path) {
 
 
 
+/* After it was renamed or created */
+void wd_storage_sync_folder_of_file(wi_string_t *path) {
+	char	folder[MAXPATHLEN];
+	
+	if(wd_storage_resolve_folder(path, folder, sizeof(folder)))
+		wd_storage_sync_folder(wi_string_with_cstring(folder));
+}
+
+
+
 /* Where links lead to, or NULL */
 wi_string_t * wd_storage_resolved_path(wi_string_t *path) {
 	char		target[MAXPATHLEN];

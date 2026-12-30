@@ -10,6 +10,7 @@ import shutil
 import signal
 import socket
 import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
@@ -250,6 +251,20 @@ class Daemon:
         self.send_signal(number)
         return self.process.wait(STOP_TIMEOUT)
 
+    def stop_with_peak_memory(self):
+        """Stop the daemon and return the most bytes that it has used."""
+        ended = []
+
+        def has_ended():
+            ended[:] = os.wait4(self.process.pid, os.WNOHANG)
+            return ended[0] != 0
+
+        self.send_signal(signal.SIGTERM)
+        wait_until(has_ended, STOP_TIMEOUT, "%s did not stop" % self.name)
+        self.process.returncode = os.waitstatus_to_exitcode(ended[1])
+        self.check()
+        return ended[2].ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+
     def restart(self):
         status = self.stop()
         if status != 0:
@@ -420,6 +435,26 @@ class DaemonTestCase(unittest.TestCase):
 
     def start_tracker(self, config=None, start=True, files=None):
         return self._start(Tracker, config, dict(files or {}), start)
+
+    def clock_environment(self, path):
+        """For a program with a clock of its own: its difference to that of the system is in this file."""
+        if "CLOCK_LIBRARY" not in os.environ:
+            self.skipTest("needs CLOCK_LIBRARY, the library testclock of a build on macOS")
+        with open(path, "wb") as file:
+            file.write(bytes(8))
+        return {"DYLD_INSERT_LIBRARIES": os.environ["CLOCK_LIBRARY"], "WIRED_TEST_CLOCK": path}
+
+    @staticmethod
+    def set_clock(path, hours):
+        with open(path, "r+b", buffering=0) as file:
+            os.pwrite(file.fileno(), struct.pack("q", hours * 3600), 0)
+
+    def start_with_clock(self, daemon):
+        """Returns a function that sets the clock of the daemon forward by some hours, compared with that of the system."""
+        environment = {**daemon.environment(), **self.clock_environment(daemon.path("clock"))}
+        daemon.environment = lambda: environment
+        daemon.start()
+        return functools.partial(self.set_clock, daemon.path("clock"))
 
     def connect(self, daemon, **options):
         connection = daemon.connect(**options)

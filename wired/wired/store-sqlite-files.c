@@ -342,9 +342,13 @@ static wi_string_t * wd_store_real_path(wi_string_t *path) {
 
 
 
+/* On the disk when it returns, so that a crash of the system can't undo it, or keep only what was moved later */
 static wi_boolean_t wd_store_move_file(wi_string_t *path, wi_string_t *new_path) {
-	if(rename(wi_string_cstring(path), wi_string_cstring(new_path)) == 0)
+	if(rename(wi_string_cstring(path), wi_string_cstring(new_path)) == 0) {
+		wd_storage_sync_folder_of_file(new_path);
+		
 		return true;
+	}
 	
 	wi_log_error(WI_STR("Could not write to %@: %s"), new_path, strerror(errno));
 	

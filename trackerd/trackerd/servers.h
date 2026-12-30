@@ -36,6 +36,8 @@ struct _wt_server {
 	wi_runtime_base_t				base;
 
 	wi_string_t						*key;
+	
+	/* as wi_monotonic_time_interval(), and before everything as long as there was none */
 	wi_time_interval_t				update_time;
 	wi_time_interval_t				register_time;
 	wi_time_interval_t				missed_time;
