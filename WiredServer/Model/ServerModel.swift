@@ -46,8 +46,8 @@ final class ServerModel {
 	func open() {
 		guard !isLoaded, progress == nil else { return }
 
-		if ServerReset.isUnfinished {
-			run(String(localized: "Putting back the files of the server…"), task: { Result { try ServerReset.recover() } }) { result in
+		if FileExchange.isUnfinished {
+			run(String(localized: "Putting back the files of the server…"), task: { Result { try FileExchange.recover() } }) { result in
 				switch result {
 				case .success(let outcome)?:
 					self.open()
