@@ -148,7 +148,7 @@ static wi_boolean_t wd_store_write_copy(wi_string_t *path, wi_string_t *copy) {
 		return false;
 	}
 	
-	if(sqlite3_open_v2(wi_string_cstring(copy), &database, SQLITE_OPEN_READWRITE, NULL) == SQLITE_OK)
+	if(wd_store_open_connection(copy, &database) == SQLITE_OK)
 		backup = sqlite3_backup_init(database, "main", wd_store_database, "main");
 	
 	if(backup) {
@@ -313,7 +313,7 @@ static wi_boolean_t wd_store_open_file(wi_string_t *path) {
 static wi_boolean_t wd_store_connect_to_file(wi_string_t *path) {
 	int		persistent = 0;
 	
-	if(sqlite3_open_v2(wi_string_cstring(path), &wd_store_database, SQLITE_OPEN_READWRITE, NULL) != SQLITE_OK)
+	if(wd_store_open_connection(path, &wd_store_database) != SQLITE_OK)
 		return false;
 	
 	sqlite3_busy_timeout(wd_store_database, WD_STORE_BUSY_TIMEOUT);
