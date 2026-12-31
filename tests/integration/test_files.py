@@ -186,7 +186,7 @@ class FilesTest(DaemonTestCase):
         """It succeeds for a file that does not exist, but its name has to be one that the file system allows."""
         server = self.start_server()
         admin = self.login(server, "admin")
-        longest = "ü" * (255 if sys.platform == "darwin" else 127)
+        longest = "ü" * (127 if sys.platform == "linux" else 255)
         self.assertEqual([], admin.exchange("COMMENT", "/" + longest, "text"))
         for name in (longest + "ü", "x" * 1000, "x" * 200000):
             for comment in ("text", ""):

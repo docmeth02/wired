@@ -629,7 +629,7 @@ class BoardPicturesTest(PicturesTestCase):
 
     def start_with_a_public_picture(self):
         """The board, the picture, and a function that locks and unlocks the folder with its file."""
-        if os.getuid() == 0:
+        if system.user_id() == 0:
             self.skipTest("root can write everywhere")
         server = self.start_pictures()
         admin, member = self.pictures(server, "admin"), self.pictures(server)
@@ -641,7 +641,7 @@ class BoardPicturesTest(PicturesTestCase):
 
         def set_writable(writable):
             if os.path.isdir(folder):
-                os.chmod(folder, 0o700 if writable else 0o500)
+                system.chmod(folder, 0o700 if writable else 0o500)
 
         self.addCleanup(set_writable, True)
         set_writable(False)
@@ -767,6 +767,7 @@ class BoardPicturesTest(PicturesTestCase):
                 self.assertEqual(0, admin.run(*command).code)
                 self.assertEqual(public, self.boards(admin)[board].get("public"))
 
+    @unittest.skipUnless(hasattr(os, "wait4"), "only wait4() tells how much memory a program needed")
     def test_memory_with_many_accounts(self):
         """What each account can do is found out once for all boards, and without a copy of all sessions."""
         server = self.start_pictures(users="".join(account_line(user_fields("user%d" % number)) for number in range(500)))

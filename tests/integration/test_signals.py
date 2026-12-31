@@ -117,6 +117,7 @@ class SignalTest(DaemonTestCase):
         thread.join()
         return daemon
 
+    @unittest.skipIf(system.WINDOWS, "Windows has no signals that could be ignored")
     def test_ignored_signals(self):
         """Whoever starts the server may ignore them. Only the server can say what they do."""
         server = self.start_with_ignored_signals(self.start_server)
@@ -129,6 +130,7 @@ class SignalTest(DaemonTestCase):
         server.wait_log("USR2 ignored")
         self.assert_alive(server)
 
+    @unittest.skipIf(system.WINDOWS, "Windows has no signals that could be ignored")
     def test_ignored_signals_of_the_tracker(self):
         """It has no use for the other ones, which must not end it."""
         tracker = self.start_with_ignored_signals(self.start_tracker)
