@@ -60,7 +60,9 @@ extension XCTestCase {
 			window.appearance = NSAppearance(named: appearance)
 
 			let (image, shownText) = try await finishedImage(of: XCTUnwrap(window.contentView?.superview), showing: isEnglish ? texts : [])
-			let background = try XCTUnwrap(image.colorAt(x: image.pixelsWide - 20, y: image.pixelsHigh - 6)?.usingColorSpace(.sRGB))
+			// Beside a scroll bar, which some computers always show.
+			let scale = image.pixelsWide / Int(image.size.width)
+			let background = try XCTUnwrap(image.colorAt(x: image.pixelsWide - 20 * scale, y: image.pixelsHigh - 6 * scale)?.usingColorSpace(.sRGB))
 
 			XCTAssertEqual(background.brightnessComponent > 0.5, isPaper || appearance == .aqua, "\(name) \(appearance.rawValue)")
 

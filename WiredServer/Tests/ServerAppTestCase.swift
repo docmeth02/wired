@@ -319,7 +319,7 @@ class ServerAppTestCase: XCTestCase {
 		try await wait { !process.isRunning }
 		XCTAssertEqual(process.terminationStatus, 0, line: line)
 
-		return output.fileHandleForReading.availableData
+		return output.fileHandleForReading.readDataToEndOfFile()
 	}
 
 	func look(_ model: ServerModel, password: String = "new password", line: UInt = #line) async throws -> Found {
@@ -343,10 +343,14 @@ class ServerAppTestCase: XCTestCase {
 		process.arguments = ["file:\(path.replacing(" ", with: "%20"))?immutable=1", statement]
 		process.standardOutput = output
 		try process.run()
+
+		// A pipe holds only a part of a long answer.
+		let answer = output.fileHandleForReading.readDataToEndOfFile()
+
 		process.waitUntilExit()
 		XCTAssertEqual(process.terminationStatus, 0)
 
-		return String(decoding: output.fileHandleForReading.availableData, as: UTF8.self).trimmingCharacters(in: .newlines)
+		return String(decoding: answer, as: UTF8.self).trimmingCharacters(in: .newlines)
 	}
 
 	func hdiutil(_ arguments: String...) throws {
