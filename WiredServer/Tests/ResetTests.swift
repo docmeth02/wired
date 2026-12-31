@@ -233,7 +233,7 @@ final class ResetTests: ResetTestCase {
 		try await wait { ["pictures/.wired-pictures", "files/Attachments/.wired/attachments"].allSatisfy { FileManager.default.fileExists(atPath: self.path($0)) } }
 
 		// The server writes the others whenever it starts.
-		let ownFiles = /database.*|files\.index|wired\.(log|status|pid)/
+		let ownFiles = /database.*|files\.index~?|wired\.(log|status|pid)/
 		let before = try contents().filter { $0.key.wholeMatch(of: ownFiles) == nil }
 
 		chmod(path("etc"), 0o500)
