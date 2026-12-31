@@ -64,7 +64,7 @@ struct ServerFiles {
 
 	/// The server takes them in any encoding, the model only in UTF-8. `nil` if there is no file.
 	static func read<File>(_ path: String, _ open: (String) throws -> File) throws -> File? {
-		guard FileManager.default.fileExists(atPath: path) else { return nil }
+		guard Files.error(at: path) == nil else { return nil }
 
 		let data = try Data(contentsOf: URL(filePath: path))
 

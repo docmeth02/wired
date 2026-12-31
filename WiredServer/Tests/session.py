@@ -8,8 +8,8 @@
 
 import json
 import os
-import select
 import sys
+import threading
 
 REPOSITORY = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(REPOSITORY, "tests", "integration"))
@@ -63,8 +63,9 @@ def fill(port, admin):
 
 
 def write(port, admin):
-    number = 1
-    while not select.select([sys.stdin], [], [], 0)[0]:
+    number, input = 1, threading.Thread(target=sys.stdin.read, daemon=True)
+    input.start()
+    while input.is_alive():
         # The server lets nobody write as fast as this.
         if admin.run("SAY", 1, str(number)).code == 0:
             number += 1

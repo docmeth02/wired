@@ -136,8 +136,8 @@ struct ServerBackup: Sendable {
 		try Backup.Role.allCases.filter { !$0.isFolder }.sorted { $0 == .database && $1 != .database }.compactMap { role in
 			guard let path = server.path(of: role) else { return nil }
 
-			guard FileManager.default.fileExists(atPath: path) else {
-				if let code = Files.error(at: path), ![ENOENT, ENOTDIR].contains(code) { throw FileError.unreadable(path, code) }
+			if let code = Files.error(at: path) {
+				guard [ENOENT, ENOTDIR].contains(code) else { throw FileError.unreadable(path, code) }
 
 				try Self.checkFolder(of: path)
 
@@ -305,7 +305,7 @@ struct ServerBackup: Sendable {
 
 		try Files.createPrivateFolder(newPath)
 
-		return try FileManager.default.contentsOfDirectory(atPath: path).filter { !$0.hasPrefix(".") || $0 == ServerFiles.markOfPictures }.compactMap { name in
+		return try Files.names(in: path).filter { !$0.hasPrefix(".") || $0 == ServerFiles.markOfPictures }.compactMap { name in
 			do {
 				return (name, try copier.copyPrivately(path + "/" + name, to: newPath + "/" + name))
 			} catch FileError.unreadable(_, ENOENT) {
