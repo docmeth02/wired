@@ -131,7 +131,7 @@ void wi_test_settings_zero_bytes(void) {
 	
 	_wi_test_settings_read_with_settings(WI_STR("users = /a\n"), settings);
 	
-	wi_settings_config_path = wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	wi_settings_config_path = wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER "/libwired-tests.XXXXXXXX"));
 	
 	for(i = 0; i < WI_ARRAY_SIZE(lines); i++) {
 		WI_TEST_ASSERT_TRUE(wi_string_write_to_file(wi_string_with_bytes(lines[i], lengths[i]), wi_settings_config_path), "%m");
