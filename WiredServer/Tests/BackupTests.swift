@@ -277,6 +277,28 @@ final class BackupTests: ServerAppTestCase {
 		XCTAssertEqual(try copies(outcome), ["Drop Box/.wired", "Drop Box/Private.txt"])
 	}
 
+	/// The names in such a folder can be read, but nobody can say what they are.
+	func testFolderThatCannotBeSearched() async throws {
+		_ = try await openModel()
+
+		let hidden = path("files/Hidden")
+
+		try FileManager.default.createDirectory(atPath: hidden, withIntermediateDirectories: false)
+		try write("text", to: "files/Hidden/Text.txt")
+		XCTAssertEqual(chmod(hidden, 0o600), 0)
+
+		defer { chmod(hidden, 0o700) }
+
+		XCTAssertEqual(try backUp(includesFiles: true).leftOut, 1)
+
+		// It could be a drop box.
+		XCTAssertEqual(chmod(hidden, 0o700), 0)
+		try FileManager.default.createDirectory(atPath: hidden + "/.wired", withIntermediateDirectories: false)
+		try write("2", to: "files/Hidden/.wired/type")
+		XCTAssertEqual(chmod(hidden, 0o600), 0)
+		XCTAssertThrowsError(try backUp("Drop Box", includesFiles: true))
+	}
+
 	/// The file is there before its tables.
 	func testDatabaseOfNewServer() async throws {
 		let model = try await openModel()

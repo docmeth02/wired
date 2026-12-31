@@ -31,6 +31,13 @@ enum Files {
 		return lstat(path, &information) == 0
 	}
 
+	/// Why what is there can't be reached, or `nil`.
+	static func error(at path: String) -> Int32? {
+		var information = Darwin.stat()
+
+		return stat(path, &information) == 0 ? nil : errno
+	}
+
 	/// The upper octet of kIsAlias in Finder.h, which Swift can't import.
 	private static let isAliasFlag: UInt8 = 0x80
 
