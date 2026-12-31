@@ -108,13 +108,20 @@ struct BackupReader: Sendable {
 		entries.reduce(0) { $0 + (($1.role == .files) == isFile ? $1.contents?.size ?? 0 : 0) }
 	}
 
+	/// Names can have changed when somebody copied the backup to another system: a letter with an accent is one character or two, and
+	/// Windows doesn't allow every name.
 	private func path(of entry: Entry) -> String {
 		let path = folder + "/" + entry.path
 
-		return Files.exists(path) ? path : folder + "/" + entry.path.split(separator: "/").map(Self.nameInWindows).joined(separator: "/")
+		if Files.exists(path) { return path }
+
+		let spellings = [entry.path, entry.path.precomposedStringWithCanonicalMapping, entry.path.decomposedStringWithCanonicalMapping]
+		let names = spellings + spellings.map { $0.split(separator: "/").map(Self.nameInWindows).joined(separator: "/") }
+
+		return names.map { folder + "/" + $0 }.first(where: Files.exists) ?? path
 	}
 
-	/// As the server stores it on Windows, which doesn't allow every name. It stays like this in a backup that is copied from there.
+	/// As the server stores it on Windows.
 	private static func nameInWindows(_ name: Substring) -> String {
 		var scalars = Array(name.unicodeScalars)
 
