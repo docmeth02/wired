@@ -780,7 +780,7 @@ void wr_draw_transfers(wi_boolean_t force) {
 	double						speed;
 	wi_uinteger_t				i, count;
 	
-	interval = wi_time_interval();
+	interval = wi_monotonic_time_interval();
 	
 	if(!force && interval - update < 1.0)
 		return;

@@ -32,7 +32,7 @@ final class RemotePicture: Identifiable {
 	/// Whether the user has asked for it.
 	@ObservationIgnored fileprivate var isWanted = false
 	/// How many views show it now.
-	@ObservationIgnored fileprivate var viewCount = 0
+	@ObservationIgnored fileprivate(set) var viewCount = 0
 
 	fileprivate init(_ picture: Picture, entry: EntryID?) {
 		id = picture.id
@@ -138,11 +138,11 @@ final class Pictures {
 
 	private unowned let session: Session
 	private let cache: PictureCache?
-	private var section: PictureCache.Section?
+	private var section: CacheSection?
 	private var store: String?
 	private var pictures: [EntryID: RemotePicture] = [:]
 	/// Those of messages that are older than the data of the server. Their numbers mean something else now.
-	private var outdated: Set<Picture> = []
+	private var outdated: [Picture: RemotePicture] = [:]
 	/// Those in the memory, the ones that were seen last at the end.
 	private var shown: [EntryID] = []
 	private var queue: [RemotePicture] = []
@@ -163,7 +163,8 @@ final class Pictures {
 			forgetAll()
 		}
 
-		let section = PictureCache.Section(server: session.address, login: session.credentials.login, store: agreement.parameters.store)
+		// Another account can see other pictures.
+		let section = CacheSection(server: session.address, login: session.credentials.login, store: agreement.parameters.store)
 
 		store = agreement.parameters.store
 		self.section = section
@@ -188,23 +189,30 @@ final class Pictures {
 	private func forgetAll() {
 		let chats = [session.publicChat] + session.privateChats
 
-		outdated.formUnion(session.messages.conversations.flatMap(\.messages).flatMap(\.pictures) + chats.flatMap(\.transcript.entries).flatMap(\.pictures))
 		connectionEnded()
 		pictures.values.forEach { $0.state = .failed(.gone) }
+
+		for picture in session.messages.conversations.flatMap(\.messages).flatMap(\.pictures) + chats.flatMap(\.transcript.entries).flatMap(\.pictures) where outdated[picture] == nil {
+			let gone = pictures[picture.id] ?? RemotePicture(picture, entry: nil)
+
+			gone.state = .failed(.gone)
+			outdated[picture] = gone
+		}
+
 		(pictures, shown) = ([:], [])
+	}
+
+	/// The server has sent these now. After a restore they can be the same as before.
+	func received(_ pictures: [Picture]) {
+		pictures.forEach { outdated[$0] = nil }
 	}
 
 	// MARK: - Seeing
 
 	/// The picture of an entry, or of a message that is not stored.
 	func picture(_ picture: Picture, of entry: EntryID?) -> RemotePicture {
-		guard !outdated.contains(picture) else {
-			let gone = RemotePicture(picture, entry: entry)
-
-			gone.state = .failed(.gone)
-
-			return gone
-		}
+		// A view of an old line can still ask for it.
+		if let gone = outdated[picture] { return gone }
 
 		if let known = pictures[picture.id] {
 			// The same number is always the same file. What was checked before can't become something else.
@@ -381,6 +389,8 @@ final class Pictures {
 
 	/// Keeps a picture that the user has just sent, so that it is not loaded back.
 	func add(_ picture: Picture, content: ShownPicture) {
+		received([picture])
+
 		let picture = self.picture(picture, of: nil)
 
 		picture.state = .shown(content)

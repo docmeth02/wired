@@ -47,8 +47,6 @@
 
 @interface WCServer(Private)
 
-- (NSString *)_outputWithArguments:(NSArray *)arguments status:(int *)status;
-- (NSString *)_problemsInLog:(NSString *)log;
 - (NSString *)_logFromOffset:(unsigned long long)offset;
 - (unsigned long long)_logSize;
 
@@ -69,55 +67,6 @@
 
 
 @implementation WCServer(Private)
-
-- (NSString *)_outputWithArguments:(NSArray *)arguments status:(int *)status {
-	NSTask		*task;
-	NSPipe		*pipe;
-	NSData		*data;
-	
-	pipe = [NSPipe pipe];
-	task = [[[NSTask alloc] init] autorelease];
-	[task setExecutableURL:[NSURL fileURLWithPath:[self executablePath]]];
-	[task setArguments:arguments];
-	[task setStandardInput:[NSFileHandle fileHandleWithNullDevice]];
-	[task setStandardOutput:pipe];
-	[task setStandardError:pipe];
-	
-	if(![task launchAndReturnError:NULL])
-		return NULL;
-	
-	data = [[pipe fileHandleForReading] readDataToEndOfFile];
-	[task waitUntilExit];
-	
-	if(status)
-		*status = [task terminationStatus];
-	
-	return [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] autorelease];
-}
-
-
-
-/* "Dec 24 12:00:00 wired[123]: Error: Text" */
-- (NSString *)_problemsInLog:(NSString *)log {
-	NSMutableArray	*problems;
-	NSString		*line, *level;
-	NSRange			range;
-	
-	problems = [NSMutableArray array];
-	
-	for(line in [log componentsSeparatedByString:@"\n"]) {
-		for(level in [NSArray arrayWithObjects:@"]: Fatal: ", @"]: Error: ", @"]: Warning: ", NULL]) {
-			range = [line rangeOfString:level];
-			
-			if(range.location != NSNotFound)
-				[problems addObject:[line substringFromIndex:NSMaxRange(range)]];
-		}
-	}
-	
-	return [problems componentsJoinedByString:@"\n"];
-}
-
-
 
 - (unsigned long long)_logSize {
 	return [[[NSFileManager defaultManager] attributesOfItemAtPath:[[WCSettings settings] logFile] error:NULL] fileSize];
@@ -331,13 +280,13 @@
 	if(![self checkPort:port error:error] || ![self checkUseOfPort:port error:error])
 		return NO;
 	
-	output = [self _outputWithArguments:
+	output = [self outputWithArguments:
 		[[NSArray arrayWithObject:@"-t"] arrayByAddingObjectsFromArray:
 			[NSArray arrayWithObjects:@"-D", @"-d", WCDataPath(), @"-f", [config path], NULL]] status:&status];
 	
 	if(!output || status != 0) {
 		if(error) {
-			problems = output ? [self _problemsInLog:output] : @"";
+			problems = output ? [self problemsInLog:output] : @"";
 			
 			if([problems length] == 0)
 				problems = [output stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
@@ -391,7 +340,7 @@
 	}
 	
 	if(error) {
-		problems = [self _problemsInLog:[self _logFromOffset:offset]];
+		problems = [self problemsInLog:[self _logFromOffset:offset]];
 		
 		if([problems length] > 0)
 			*error = WCErrorWithDescription(NSLocalizedString(@"The server could not be started", @"Start error"), problems);
@@ -462,8 +411,58 @@
 
 
 
+/* What the program prints, errors as well */
+- (NSString *)outputWithArguments:(NSArray *)arguments status:(int *)status {
+	NSTask		*task;
+	NSPipe		*pipe;
+	NSData		*data;
+	
+	pipe = [NSPipe pipe];
+	task = [[[NSTask alloc] init] autorelease];
+	[task setExecutableURL:[NSURL fileURLWithPath:[self executablePath]]];
+	[task setArguments:arguments];
+	[task setStandardInput:[NSFileHandle fileHandleWithNullDevice]];
+	[task setStandardOutput:pipe];
+	[task setStandardError:pipe];
+	
+	if(![task launchAndReturnError:NULL])
+		return NULL;
+	
+	data = [[pipe fileHandleForReading] readDataToEndOfFile];
+	[task waitUntilExit];
+	
+	if(status)
+		*status = [task terminationStatus];
+	
+	return [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] autorelease];
+}
+
+
+
+/* "Dec 24 12:00:00 wired[123]: Error: Text" */
+- (NSString *)problemsInLog:(NSString *)log {
+	NSMutableArray	*problems;
+	NSString		*line, *level;
+	NSRange			range;
+	
+	problems = [NSMutableArray array];
+	
+	for(line in [log componentsSeparatedByString:@"\n"]) {
+		for(level in [NSArray arrayWithObjects:@"]: Fatal: ", @"]: Error: ", @"]: Warning: ", NULL]) {
+			range = [line rangeOfString:level];
+			
+			if(range.location != NSNotFound)
+				[problems addObject:[line substringFromIndex:NSMaxRange(range)]];
+		}
+	}
+	
+	return [problems componentsJoinedByString:@"\n"];
+}
+
+
+
 - (NSString *)version {
-	return [[self _outputWithArguments:[NSArray arrayWithObject:@"-v"] status:NULL]
+	return [[self outputWithArguments:[NSArray arrayWithObject:@"-v"] status:NULL]
 		stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 

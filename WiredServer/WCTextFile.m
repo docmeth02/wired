@@ -139,7 +139,9 @@
 		return NULL;
 	}
 	
-	lines = [NSMutableArray arrayWithArray:[string componentsSeparatedByString:@"\n"]];
+	/* As a string, it would not be found before a character that is combined with it */
+	lines = [NSMutableArray arrayWithArray:[string componentsSeparatedByCharactersInSet:
+		[NSCharacterSet characterSetWithCharactersInString:@"\n"]]];
 	
 	/* The text after the last newline is not a line */
 	if([[lines lastObject] length] == 0)

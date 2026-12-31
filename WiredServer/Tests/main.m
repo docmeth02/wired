@@ -666,7 +666,7 @@ static void WTTestLock(void) {
 
 static void WTTestInstaller(void) {
 	NSFileManager	*manager;
-	NSString		*root, *oldPath, *outside;
+	NSString		*root, *oldPath, *outside, *volume, *name, *path = NULL;
 	WCConfig		*config;
 	NSError			*error = NULL;
 	NSArray			*before;
@@ -716,6 +716,32 @@ static void WTTestInstaller(void) {
 	WTAssert(![WCInstaller importInstallationAtPath:oldPath error:&error] && ![manager fileExistsAtPath:root]);
 	WTAssert(![manager fileExistsAtPath:[root stringByAppendingPathExtension:@"new"]]);
 	chmod([[oldPath stringByAppendingPathComponent:@"files/photo"] fileSystemRepresentation], 0644);
+	
+	/* Nor does one whose files are on a volume that is not connected, whether its folder is gone, empty, or behind a link */
+	volume = [root stringByAppendingPathExtension:@"volume"];
+	
+	for(name in [NSArray arrayWithObjects:@"gone", @"empty", @"link", NULL]) {
+		path = [volume stringByAppendingPathComponent:@"news"];
+		
+		if([name isEqualToString:@"empty"])
+			[manager createDirectoryAtPath:volume withIntermediateDirectories:YES attributes:NULL error:NULL];
+		
+		if([name isEqualToString:@"link"]) {
+			[manager removeItemAtPath:volume error:NULL];
+			path = [oldPath stringByAppendingPathComponent:@"linked"];
+			WTAssert([manager createSymbolicLinkAtPath:path withDestinationPath:[volume stringByAppendingPathComponent:@"news"] error:NULL]);
+		}
+		
+		[config setString:path forKey:@"news"];
+		WTAssert([config save:&error]);
+		error = NULL;
+		WTAssert(![WCInstaller importInstallationAtPath:oldPath error:&error] && [[error localizedDescription] containsString:[volume lastPathComponent]]);
+		WTAssert(![manager fileExistsAtPath:root] && ![manager fileExistsAtPath:[root stringByAppendingPathExtension:@"new"]]);
+	}
+	
+	WTAssert([manager removeItemAtPath:path error:&error]);
+	[config setString:outside forKey:@"news"];
+	WTAssert([config save:&error]);
 	
 	/* What an interrupted one left is not used, and unknown data is set aside */
 	[manager createDirectoryAtPath:[root stringByAppendingPathExtension:@"new"] withIntermediateDirectories:YES attributes:NULL error:NULL];

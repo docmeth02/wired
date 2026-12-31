@@ -663,6 +663,7 @@ Table of Contents
    for those from RFC 2:
 
       Topic of a chat ("TOPIC")              parameter "text"
+      Comment of a file ("COMMENT")          parameter "text"
       Title of a topic on a board                   200 octets
       Name of a board                               100 octets
       Description of a board                       1000 octets
@@ -685,13 +686,24 @@ Table of Contents
    the messages with attributes to extended sessions, the server
    shortens them to these limits, at the end of a character.
 
+   The comment of a file is an exception, as it would make a 402 too
+   long for clients. RFC 2 knows no error for this, so the server cuts
+   off what a plain session sends beyond the limit, at the end of a
+   character. If a file already has a longer comment, the 402 has it
+   shortened in the same way, in all sessions.
+
+   "COMMENT" succeeds also for a file that does not exist. But if the
+   file system does not allow a name or path of this length, it fails
+   with a 520, in all sessions.
+
    A message defined here, and a message with attributes, has at most
    65536 octets more than the parameter "text" says, including its EOT.
    That is 131072 octets normally. A client can therefore discard longer
    ones. The limits here and in section 3.4 are chosen so that this is
    always enough. If the image of a user would make a 302 or 310 longer
    than this, the field is empty in extended sessions. Messages without
-   attributes, such as 203, 320 and 340, can be longer.
+   attributes, such as 203, 320 and 340, can be longer, but a 402 is
+   not.
 
 2.7 Conversations
 
@@ -2559,6 +2571,14 @@ Table of Contents
    before it says so with a 361. In the opposite case it can create
    them; the reference server does not.
 
+   The server may be unable to remove a file, for example because the
+   folder can only be read. Then an "EDITBOARD" that would close the
+   board to somebody fails with a 500, and the board stays as it is. If
+   a change of accounts or groups is the reason, or the board is
+   deleted, the change is made nevertheless. The server tries to remove
+   the files again later, and until then they stay visible to those who
+   can see the folder, and "path" tells where they are.
+
    A picture is deleted together with its entry. This is also true when
    the time of the history has passed. If the history is switched off or
    the message was not stored, a picture in the public chat is treated
@@ -3786,7 +3806,8 @@ Table of Contents
    On success, causes a 361 for all users who can read the board,
    whatever was changed, and a 362 for those who no longer can.
 
-   On failure, may return the errors 513 or 540.
+   On failure, may return the errors 513 or 540, or a 500 if the files
+   of its pictures can not be removed from the files area (section 9.4).
 
 12.3.15 ENTRIES
 

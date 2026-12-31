@@ -1,10 +1,23 @@
 import CryptoKit
 import Foundation
 
+/// What compares a file on this computer with one on the server.
+struct FileInfo: Equatable, Sendable {
+	var size: UInt64
+	/// That of the beginning only.
+	var checksum: String
+}
+
 /// An open file on this computer.
 final class LocalFile: Sendable {
 	/// Servers and clients compare this much of a file before they continue a transfer.
 	static let checksumLength = 1024 * 1024
+
+	/// Differs after the file was changed, also where its checksum doesn't show it.
+	struct Version: Equatable, Sendable {
+		var info: FileInfo
+		var modificationDate: Date
+	}
 
 	let url: URL
 	private let descriptor: Int32
@@ -46,12 +59,16 @@ final class LocalFile: Sendable {
 	}
 
 	var size: UInt64 {
+		get throws { UInt64(try status.st_size) }
+	}
+
+	private var status: stat {
 		get throws {
 			var status = stat()
 
 			guard fstat(descriptor, &status) == 0 else { throw TransferError.system(url) }
 
-			return UInt64(status.st_size)
+			return status
 		}
 	}
 
@@ -97,5 +114,13 @@ final class LocalFile: Sendable {
 		}
 
 		return hash.finalize().map { String(format: "%02x", $0) }.joined()
+	}
+
+	/// The date is read first, so that a change that comes later is noticed.
+	func version() throws -> Version {
+		let status = try status
+
+		return Version(info: FileInfo(size: UInt64(status.st_size), checksum: try checksum()),
+			modificationDate: Date(timeIntervalSince1970: Double(status.st_mtimespec.tv_sec) + Double(status.st_mtimespec.tv_nsec) / 1e9))
 	}
 }

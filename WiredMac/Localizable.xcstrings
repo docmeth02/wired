@@ -36906,6 +36906,35 @@
         }
       }
     },
+    "“%@” can't be continued, because the file was changed after its upload had begun. To send it from the beginning, delete “%@” on the server and continue the upload, or upload the file with another name." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ kann nicht fortgesetzt werden, weil die Datei nach dem Beginn des Uploads geändert wurde. Um sie von Anfang an zu senden, löschen Sie „%@“ auf dem Server und setzen Sie den Upload fort, oder laden Sie die Datei mit einem anderen Namen hoch."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » ne peut pas être repris, car le fichier a été modifié après le début de son envoi. Pour l’envoyer depuis le début, supprimez « %@ » sur le serveur et reprenez l’envoi, ou envoyez le fichier sous un autre nom."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è possibile riprendere “%@”, perché il documento è stato modificato dopo l’inizio dell’invio. Per inviarlo dall’inizio, elimina “%@” sul server e continua l’invio, oppure invia il documento con un altro nome."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”はアップロードの開始後にファイルが変更されたため、再開できません。最初から送信するには、サーバ上の“%@”を削除してからアップロードを再開するか、ファイルを別の名前でアップロードしてください。"
+          }
+        }
+      }
+    },
     "“%@” could not be continued, because the file on the server is another one now." : {
       "extractionState" : "manual",
       "localizations" : {

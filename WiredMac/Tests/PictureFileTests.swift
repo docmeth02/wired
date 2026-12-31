@@ -523,8 +523,8 @@ final class PictureFileTests: XCTestCase {
 		return (PictureCache(folder: folder, maximumSize: maximumSize), folder)
 	}
 
-	private func section(_ login: String = "alex", store: String = "one") -> PictureCache.Section {
-		PictureCache.Section(server: ServerAddress(host: "harbor.example.com"), login: login, store: store)
+	private func section(_ login: String = "alex", store: String = "one") -> CacheSection {
+		CacheSection(server: ServerAddress(host: "harbor.example.com"), login: login, store: store)
 	}
 
 	private func files(_ folder: URL) -> [URL] {
@@ -543,7 +543,7 @@ final class PictureFileTests: XCTestCase {
 		XCTAssertEqual(data, harbor)
 
 		// Neither another entry, another account nor another store has it.
-		for (entry, section) in [(8, section()), (7, section("mira")), (7, section(store: "two"))] as [(EntryID, PictureCache.Section)] {
+		for (entry, section) in [(8, section()), (7, section("mira")), (7, section(store: "two"))] as [(EntryID, CacheSection)] {
 			data = await cache.data(of: 31, in: entry, of: section)
 			XCTAssertNil(data)
 		}

@@ -113,7 +113,7 @@ wd_accounts_result_t				wd_accounts_find_similar_name(wi_string_t *);
 wi_boolean_t						wd_accounts_have_similar_name(wi_dictionary_t *, wi_string_t *);
 wi_dictionary_t *					wd_accounts_identities(wd_store_type_t);
 wi_array_t *						wd_accounts_all_accounts(void);
-wd_member_t							wd_accounts_member(wd_account_t *);
+wi_data_t *							wd_accounts_all_members(void);
 
 wi_boolean_t						wd_accounts_begin_change(wi_string_t *, int *);
 void								wd_accounts_end_change(int);

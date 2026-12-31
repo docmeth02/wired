@@ -121,6 +121,14 @@ struct CategoryBox: NSViewRepresentable {
 	}
 }
 
+/// The same as `choose(_:then:)`, or `nil` if the user cancels.
+@MainActor
+func choice(in panel: NSSavePanel) async -> URL? {
+	guard let window = NSApplication.shared.keyWindow else { return nil }
+
+	return await panel.beginSheetModal(for: window) == .OK ? panel.url : nil
+}
+
 /// Lets the user choose a file or folder in a sheet of the window.
 @MainActor
 func choose(_ panel: NSSavePanel, then use: @escaping (URL) -> Void) {

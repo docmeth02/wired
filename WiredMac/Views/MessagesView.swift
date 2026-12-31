@@ -18,7 +18,7 @@ struct MessagesView: View {
 			}
 		} side: {
 			List(messages.conversations, selection: Binding(in: messages, \.selection, none: nil)) { conversation in
-				ConversationRow(conversation: conversation)
+				ConversationRow(conversation: conversation, icon: session.icon(of: conversation.person))
 					.listRowSeparator(.hidden)
 					.typeSelectEquivalent(Text(conversation.person.nick))
 			}
@@ -76,10 +76,11 @@ struct ClearMessagesButton: View {
 
 private struct ConversationRow: View {
 	let conversation: Conversation
+	let icon: Icon?
 
 	var body: some View {
 		HStack(spacing: 10) {
-			AvatarView(nick: conversation.person.nick, icon: conversation.person.icon, size: 32)
+			AvatarView(nick: conversation.person.nick, icon: icon, size: 32)
 
 			VStack(alignment: .leading, spacing: 1) {
 				Text(conversation.person.nick)

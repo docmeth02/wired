@@ -254,7 +254,8 @@ static wi_boolean_t _wi_settings_parse_setting(wi_settings_t *settings, wi_strin
 	/* the value can contain more of them */
 	index = wi_string_index_of_string(string, WI_STR("="), 0);
 	
-	if(index == WI_NOT_FOUND) {
+	/* names and values are used as C strings, for which "files" and a zero with something behind it would be "files" */
+	if(index == WI_NOT_FOUND || strlen(wi_string_cstring(string)) != wi_string_length(string)) {
 		wi_error_set_libwired_error(WI_ERROR_SETTINGS_SYNTAXERROR);
 		
 		_wi_settings_log_error(settings, string);

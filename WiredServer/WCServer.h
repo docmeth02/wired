@@ -40,6 +40,8 @@
 
 - (NSString *)executablePath;
 - (NSString *)pathForSetting:(NSString *)key defaultPath:(NSString *)path;
+- (NSString *)outputWithArguments:(NSArray *)arguments status:(int *)status;
+- (NSString *)problemsInLog:(NSString *)log;
 - (NSString *)version;
 
 - (pid_t)processIdentifier;

@@ -31,6 +31,7 @@
 WI_TEST_EXPORT void						wi_test_settings(void);
 WI_TEST_EXPORT void						wi_test_settings_equal_signs(void);
 WI_TEST_EXPORT void						wi_test_settings_unknown(void);
+WI_TEST_EXPORT void						wi_test_settings_zero_bytes(void);
 WI_TEST_EXPORT void						wi_test_settings_reload(void);
 WI_TEST_EXPORT void						wi_test_settings_invalid(void);
 WI_TEST_EXPORT void						wi_test_settings_sizes(void);
@@ -114,6 +115,36 @@ void wi_test_settings_unknown(void) {
 	
 	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_settings_name, WI_STR("b"), "");
 	WI_TEST_ASSERT_EQUALS(_wi_test_settings_port, 0U, "");
+}
+
+
+
+/* Whoever checks the file would not see the setting that the server uses */
+void wi_test_settings_zero_bytes(void) {
+	static const char	*lines[] = { "users\0x = /b\n", "users = /b\0x\n", "\0users = /b\n" };
+	static const size_t	lengths[] = { 13, 13, 12 };
+	wi_settings_t		*settings;
+	wi_uinteger_t		i;
+	
+	settings = wi_autorelease(wi_settings_init_with_spec(wi_settings_alloc(),
+		_wi_test_settings_spec, WI_ARRAY_SIZE(_wi_test_settings_spec)));
+	
+	_wi_test_settings_read_with_settings(WI_STR("users = /a\n"), settings);
+	
+	wi_settings_config_path = wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	
+	for(i = 0; i < WI_ARRAY_SIZE(lines); i++) {
+		WI_TEST_ASSERT_TRUE(wi_string_write_to_file(wi_string_with_bytes(lines[i], lengths[i]), wi_settings_config_path), "%m");
+		WI_TEST_ASSERT_FALSE(wi_settings_read_file(settings), "%lu", i);
+		WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_settings_users, WI_STR("/a"), "%lu", i);
+	}
+	
+	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(wi_settings_config_path), "%m");
+	
+	/* nobody reads a comment */
+	_wi_test_settings_read_with_settings(wi_string_with_bytes("# \0\nusers = /b\n", 15), settings);
+	
+	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_settings_users, WI_STR("/b"), "");
 }
 
 

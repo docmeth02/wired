@@ -214,6 +214,11 @@ int main(int argc, const char **argv) {
 	
 	wi_release(arguments);
 	
+	/* it would end the tracker before it can handle it. If it is ignored, as with nohup, macOS drops it also while somebody
+	   waits for it. */
+	wi_thread_block_signals(SIGHUP, 0);
+	signal(SIGHUP, SIG_DFL);
+	
 	/* change directory */
 	if(change_directory) {
 		if(!wi_fs_change_directory(root_path))
@@ -364,7 +369,7 @@ void wt_write_status(wi_boolean_t force) {
 	if(wt_status_stopped)
 		return;
 	
-	interval = wi_time_interval();
+	interval = wi_monotonic_time_interval();
 
 	if(!force && interval - update < 1.0)
 		return;

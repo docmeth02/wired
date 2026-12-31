@@ -64,7 +64,8 @@ void									wd_pictures_remove_files(wi_array_t *);
 void									wd_pictures_were_stored(wi_array_t *);
 void									wd_pictures_were_delivered(wi_array_t *, wi_array_t *, wd_cid_t);
 
-void									wd_pictures_remove_files_of_board(uint64_t);
+wi_boolean_t							wd_pictures_can_remove_files_of_board(uint64_t);
+wi_boolean_t							wd_pictures_remove_files_of_board(uint64_t);
 
 wi_array_t *							wd_pictures_by_removing_deleted(wi_array_t *);
 void									wd_pictures_add_to_message(wd_message_t *, wi_array_t *);

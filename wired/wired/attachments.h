@@ -65,6 +65,7 @@ wi_boolean_t							wd_attachments_are_enabled(void);
 void									wd_attachments_prepare(void);
 wi_string_t *							wd_attachments_add(wi_string_t *, uint64_t, wi_string_t *, wd_picture_type_t);
 wi_boolean_t							wd_attachments_create_file(wi_string_t *, wi_string_t *);
+wi_boolean_t							wd_attachments_can_remove(wi_string_t *, wi_string_t **);
 wi_boolean_t							wd_attachments_remove(wi_string_t *, wi_string_t **);
 wd_attachment_state_t					wd_attachments_state(wi_string_t *);
 wi_boolean_t							wd_attachments_get_place(wd_attachments_place_t *);

@@ -59,6 +59,7 @@
 static wi_boolean_t						wd_attachments_prepare_folder(wi_string_t *);
 static wi_boolean_t						wd_attachments_create_folder(wi_string_t *);
 static wi_boolean_t						wd_attachments_folder_is_own(wi_string_t *);
+static wi_boolean_t						wd_attachments_file_is_valid(wi_string_t *);
 static wi_string_t *					wd_attachments_folder_of_file(wi_string_t *);
 static void								wd_attachments_enumerate_folder(wi_string_t *, wd_attachments_func_t *);
 static wi_boolean_t						wd_attachments_find_folder(const char *);
@@ -178,6 +179,25 @@ wi_boolean_t wd_attachments_create_file(wi_string_t *source, wi_string_t *file) 
 
 
 
+/* Returns false with the reason if wd_attachments_remove() would fail, as far as this can be known before */
+wi_boolean_t wd_attachments_can_remove(wi_string_t *file, wi_string_t **error) {
+	wi_string_t		*path = wd_attachments_path(file);
+	
+	if(wd_attachments_state(file) != WD_ATTACHMENT_FOUND)
+		return true;
+	
+	/* what the file permits does not matter, unless it is locked */
+	if(faccessat(AT_FDCWD, wi_string_cstring(wi_string_by_deleting_last_path_component(path)), W_OK | X_OK, AT_EACCESS) == 0 &&
+	   (faccessat(AT_FDCWD, wi_string_cstring(path), W_OK, AT_EACCESS) == 0 || errno != EPERM))
+		return true;
+	
+	*error = wi_string_with_format(WI_STR("%@: %s"), path, strerror(errno));
+	
+	return false;
+}
+
+
+
 /* Returns false with what has failed if the file is still there. What is in a folder that is gone or that belongs to somebody
    else is not waited for, as it may never come back. */
 wi_boolean_t wd_attachments_remove(wi_string_t *file, wi_string_t **error) {
@@ -203,7 +223,7 @@ wi_boolean_t wd_attachments_remove(wi_string_t *file, wi_string_t **error) {
 wd_attachment_state_t wd_attachments_state(wi_string_t *file) {
 	struct stat		sb;
 	
-	if(!wd_attachments_folder_is_own(wd_attachments_path(wd_attachments_folder_of_file(file))))
+	if(!wd_attachments_file_is_valid(file) || !wd_attachments_folder_is_own(wd_attachments_path(wd_attachments_folder_of_file(file))))
 		return WD_ATTACHMENT_UNKNOWN;
 	
 	/* with any other error it may still be there */
@@ -384,6 +404,14 @@ wi_string_t * wd_attachments_file_name(uint64_t number, wi_string_t *name, wd_pi
 /* On the disk */
 wi_string_t * wd_attachments_path(wi_string_t *file) {
 	return wi_string_with_format(WI_STR("%@/%@"), wd_settings->files, file);
+}
+
+
+
+/* The database can be from somebody else, and must not lead to files that this server has not created */
+static wi_boolean_t wd_attachments_file_is_valid(wi_string_t *file) {
+	return (strlen(wi_string_cstring(file)) == wi_string_length(file) &&
+			!wi_array_contains_data(wi_string_components_separated_by_string(file, WI_STR("/")), WI_STR("..")));
 }
 
 

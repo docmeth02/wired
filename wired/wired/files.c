@@ -425,6 +425,10 @@ void wd_files_stat_path(wi_string_t *path) {
 	checksum = NULL;
 	comment = wd_files_comment(path);
 	
+	/* one from an older version or the Finder. The answer has no invalid bytes, and what replaces them is longer. */
+	if(comment)
+		comment = wd_text_by_cutting(wi_string_by_replacing_invalid_utf8(comment), WD_TEXT_LIMIT);
+	
 	switch(type) {
 		case WD_FILE_TYPE_DROPBOX:
 			if(wd_user_account(user)->view_dropboxes)
@@ -1097,7 +1101,7 @@ static void wd_files_index_files_folder(wd_settings_t *settings) {
 	
 	wi_log_info(WI_STR("Indexing files..."));
 
-	interval = wi_time_interval();
+	interval = wi_monotonic_time_interval();
 
 	wd_files_index_files = 0;
 	wd_files_index_directories = 0;
@@ -1152,7 +1156,7 @@ static void wd_files_index_files_folder(wd_settings_t *settings) {
 				: "directories",
 			wd_files_string_for_bytes(wd_files_index_size),
 			wd_files_index_size,
-			wi_time_interval() - interval);
+			wi_monotonic_time_interval() - interval);
 	} else {
 		wi_log_warn(WI_STR("Could not rename %@ to %@: %m"),
 			path, settings->index);

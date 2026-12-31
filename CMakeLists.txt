@@ -179,4 +179,9 @@ if(BUILD_TESTING AND TARGET wire AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/wi
 	add_test(NAME wire COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/wire/run.py)
 	set_tests_properties(wire PROPERTIES
 		ENVIRONMENT "WIRED_BIN=$<TARGET_FILE:wired>;WIRE_BIN=$<TARGET_FILE:wire>")
+
+	if(TARGET testclock)
+		set_property(TEST wire APPEND PROPERTY
+			ENVIRONMENT "CLOCK_LIBRARY=$<TARGET_FILE:testclock>")
+	endif()
 endif()

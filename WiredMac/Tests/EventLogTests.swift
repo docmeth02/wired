@@ -373,6 +373,27 @@ final class EventLogTests: ServerTestCase {
 		XCTAssertNil(alerts.current)
 	}
 
+	/// The server tells the rights before it tells that the user is a member, without whom they don't count.
+	func testReconnecting() async throws {
+		script.add("files", "folder-created|login=mira|path=/A")
+
+		let (session, log) = try await logIn()
+
+		try await show(log)
+		log.filter.group = .files
+		try await wait { log.isLoaded && log.events.count == 1 }
+		log.selection = log.events[0].id
+
+		try server.closeConnection()
+		try await wait { !session.isConnected }
+		script.add("files", "folder-created|login=mira|path=/B")
+		session.reconnect()
+		try await wait { log.isLoaded && log.events.count == 2 }
+		XCTAssertEqual(log.filter.group, .files)
+		XCTAssertEqual(log.selection, log.events[1].id)
+		XCTAssertNil(alerts.current)
+	}
+
 	/// A part of a value must not take the place of the whole, and some settings can't be changed from here.
 	func testValuesThatCannotBeRestored() throws {
 		func event(_ setting: String, _ old: String, shortened: String? = nil) throws -> ServerEvent {

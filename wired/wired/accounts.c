@@ -89,6 +89,7 @@ typedef struct _wd_accounts_power	wd_accounts_power_t;
 static wd_account_t *				wd_accounts_read_account(wd_store_type_t, wi_string_t *);
 static wd_account_t *				wd_accounts_find_account(wd_store_type_t, wi_string_t *, wi_string_t *);
 static wd_account_t *				wd_accounts_account_with_line(wd_store_type_t, wi_string_t *);
+static wi_string_t *				wd_accounts_folder(wi_string_t *);
 static void							wd_accounts_merge_group(wd_account_t *, wd_account_t *);
 static wi_lock_t *					wd_accounts_file_lock(wd_store_type_t);
 static wi_boolean_t					wd_accounts_lock_file(wd_store_type_t, wi_string_t *, int *);
@@ -109,6 +110,7 @@ static wd_accounts_result_t			wd_accounts_check_folders_of_members(const wd_acco
 static wd_accounts_result_t			wd_accounts_check_deletion_of_group(const wd_accounts_power_t *, wd_settings_t *, wd_account_t *);
 static wi_array_t *					wd_accounts_members_of_group(wi_string_t *, wi_string_t *);
 static wd_accounts_result_t			wd_accounts_check_access(const wd_accounts_power_t *, wd_member_t, const wd_member_t *);
+static wd_member_t					wd_accounts_member(wd_account_t *);
 static wd_member_t					wd_accounts_new_member(wd_account_t *);
 static wi_boolean_t					wd_accounts_withhold_rights(const wd_accounts_power_t *, wd_account_t *, wi_boolean_t, wd_rights_t);
 static wi_boolean_t					wd_accounts_power_covers_account(const wd_accounts_power_t *, wd_account_t *, wi_boolean_t);
@@ -289,7 +291,25 @@ static wd_account_t * wd_accounts_account_with_line(wd_store_type_t type, wi_str
 	
 	wd_account_set_additional_fields(account, fields, wd_identities_known_fields(type));
 	
+	if(account->files) {
+		wi_autorelease(account->files);
+		account->files = wi_retain(wd_accounts_folder(account->files));
+	}
+	
 	return wi_autorelease(account);
+}
+
+
+
+/* The files can be from somebody else, and no client could give an account such a folder: ".." must not lead out of the
+   files that are shared, also if a zero hides it */
+static wi_string_t * wd_accounts_folder(wi_string_t *folder) {
+	wi_string_t		*path = wi_string_with_cstring(wi_string_cstring(folder));
+	
+	if(wi_array_contains_data(wi_string_components_separated_by_string(path, WI_STR("/")), WI_STR("..")))
+		return wd_files_canonical_path(path);
+	
+	return path;
 }
 
 
@@ -401,9 +421,36 @@ wi_array_t * wd_accounts_all_accounts(void) {
 
 
 
+/* One wd_member_t for each account, whose identities last as long as the pool. Returns NULL if a file can't be read. Must be
+   called between wd_accounts_begin_reading() and wd_accounts_end_reading(). */
+wi_data_t * wd_accounts_all_members(void) {
+	wi_enumerator_t		*enumerator;
+	wi_array_t			*accounts;
+	wi_mutable_data_t	*members;
+	wd_account_t		*account;
+	wd_member_t			member;
+	
+	accounts = wd_accounts_all_accounts();
+	
+	if(!accounts)
+		return NULL;
+	
+	members		= wi_mutable_data();
+	enumerator	= wi_array_data_enumerator(accounts);
+	
+	while((account = wi_enumerator_next_data(enumerator))) {
+		member = wd_accounts_member(account);
+		wi_mutable_data_append_bytes(members, &member, sizeof(member));
+	}
+	
+	return members;
+}
+
+
+
 /* What a session of the account, with what its group gives, is on boards. Must be called between
    wd_accounts_begin_reading() and wd_accounts_end_reading(). */
-wd_member_t wd_accounts_member(wd_account_t *account) {
+static wd_member_t wd_accounts_member(wd_account_t *account) {
 	return (wd_member_t) {
 		.rights			= wd_rights_for_account(account, wd_accounts_counts_as_member(account)),
 		.identity		= account->identity,
@@ -1596,20 +1643,7 @@ wi_boolean_t wd_accounts_is_member(wd_account_t *account) {
 /* A session stays one of a member when the account loses its password, and so has what the account gives to members. Must be
    called between wd_accounts_begin_reading() and wd_accounts_end_reading(). */
 static wi_boolean_t wd_accounts_counts_as_member(wd_account_t *account) {
-	wi_enumerator_t		*enumerator;
-	wd_user_t			*user;
-	
-	if(wd_accounts_is_member(account))
-		return true;
-	
-	enumerator = wi_array_data_enumerator(wd_users_all_users());
-	
-	while((user = wi_enumerator_next_data(enumerator))) {
-		if(wd_user_state(user) == WD_USER_LOGGED_IN && wd_user_is_member(user) && wi_is_equal(wd_user_login(user), account->name))
-			return true;
-	}
-	
-	return false;
+	return (wd_accounts_is_member(account) || wd_users_member_is_logged_in(account->name));
 }
 
 

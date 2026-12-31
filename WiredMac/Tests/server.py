@@ -69,6 +69,7 @@ import os
 import queue
 import re
 import select
+import shutil
 import signal
 import socket
 import sqlite3
@@ -165,15 +166,36 @@ class Wired:
             self.server.send_signal(signal.SIGHUP)
         else:
             self.server.stop(signal.SIGKILL if command == "kill" else signal.SIGTERM)
-            if command in ("reset", "update"):
+            if command == "backup":
+                self.copy_data(self.server.root, self.server.path("backup"))
+            if command in ("reset", "update", "restore"):
                 for name in os.listdir(self.server.root):
                     if name.startswith("database"):
                         os.remove(self.server.path(name))
                 if self.extension:
                     self.extension.history.reset()
+            if command == "reset":
+                shutil.rmtree(self.server.path("pictures"), ignore_errors=True)
+            if command == "restore":
+                self.restore()
             if command == "update":
                 self.write_news(arguments)
             self.server.start()
+
+    def copy_data(self, source, target):
+        """The database and its pictures, of a server that is not running."""
+        os.makedirs(target, exist_ok=True)
+        for name in os.listdir(source):
+            if name.startswith("database") and name != "database.old":
+                shutil.copy2(os.path.join(source, name), target)
+        shutil.rmtree(os.path.join(target, "pictures"), ignore_errors=True)
+        shutil.copytree(os.path.join(source, "pictures"), os.path.join(target, "pictures"))
+
+    def restore(self):
+        """Like Wired Classic Server.app, which gives the data another identifier."""
+        self.copy_data(self.server.path("backup"), self.server.root)
+        with contextlib.closing(sqlite3.connect(self.server.path("database"))) as database, database:
+            database.execute("UPDATE store SET identifier = ?", (os.urandom(16).hex(),))
 
     def write_news(self, posts):
         """The latest first. What has more than one field is already in the format of the file."""

@@ -99,6 +99,46 @@ class SignalTest(DaemonTestCase):
         server.wait_log("Signal HUP received")
         self.assert_alive(server)
 
+    def start_with_ignored_signals(self, start):
+        """As with nohup. It gets the signal all the time until it has started."""
+        daemon = start(start=False)
+        command = daemon.command()
+        daemon.command = lambda: ["/bin/sh", "-c", 'trap "" HUP USR1 USR2; : > ignored; exec "$@"', "sh", *command]
+
+        def send():
+            wait_until(lambda: daemon.process and os.path.exists(daemon.path("ignored")))
+            while daemon.running and not os.path.exists(daemon.path(daemon.name + ".pid")):
+                daemon.send_signal(signal.SIGHUP)
+                time.sleep(0.001)
+
+        thread = threading.Thread(target=send)
+        thread.start()
+        daemon.start()
+        thread.join()
+        return daemon
+
+    def test_ignored_signals(self):
+        """Whoever starts the server may ignore them. Only the server can say what they do."""
+        server = self.start_with_ignored_signals(self.start_server)
+        self.reload(server, name="Renamed")
+        with server.connect() as connection:
+            self.assertEqual("Renamed", connection.hello().fields[2])
+        server.send_signal(signal.SIGUSR1)
+        server.wait_log("USR1 ignored")
+        server.send_signal(signal.SIGUSR2)
+        server.wait_log("USR2 ignored")
+        self.assert_alive(server)
+
+    def test_ignored_signals_of_the_tracker(self):
+        """It has no use for the other ones, which must not end it."""
+        tracker = self.start_with_ignored_signals(self.start_tracker)
+        tracker.send_signal(signal.SIGUSR1)
+        tracker.send_signal(signal.SIGUSR2)
+        self.reload(tracker, name="Renamed")
+        with tracker.connect() as connection:
+            self.assertEqual("Renamed", connection.request("HELLO", reply=200).fields[2])
+        self.assertIsNone(tracker.process.poll())
+
     def test_reload_accounts(self):
         """Accounts edited by hand apply to users who are logged in."""
         server = self.start_server()

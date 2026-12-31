@@ -1,8 +1,6 @@
 """Wired 1.2: applications for an account (RFC 4, section 10.3)."""
 
 import os
-import signal
-import sys
 import time
 import unittest
 
@@ -176,26 +174,12 @@ class ApplicationsTest(ApplicationsTestCase):
     def test_memory_with_many_accounts(self):
         """The accounts are read once for all applications, and not again for each of them."""
         server = self.start(users="".join(account_line(user_fields("user%d" % number, "secret")) for number in range(300)))
-
-        def peak():
-            ended = []
-
-            def has_ended():
-                ended[:] = os.wait4(server.process.pid, os.WNOHANG)
-                return ended[0] != 0
-
-            server.send_signal(signal.SIGTERM)
-            wait_until(has_ended, STOP_TIMEOUT, "wired did not stop")
-            server.process.returncode = os.waitstatus_to_exitcode(ended[1])
-            self.assertEqual(0, server.process.returncode)
-            return ended[2].ru_maxrss * (1 if sys.platform == "darwin" else 1024)
-
         server.restart()
-        before = peak()
+        before = server.stop_with_peak_memory()
         self.fill(server)
         server.start()
         # some 50 MB with a sanitizer, and 800 MB if they are read for each
-        self.assertLess(peak() - before, 300 << 20)
+        self.assertLess(server.stop_with_peak_memory() - before, 300 << 20)
 
     def test_expiry(self):
         server = self.start()
