@@ -28,12 +28,12 @@ struct ServerRestore: Sendable {
 	/// Checks everything, and changes nothing.
 	init(_ url: URL, progress: Progress) throws {
 		let reader = try BackupReader(url), copier = FileCopier(progress: progress)
-		let folder = URL(filePath: try Files.realPath(FileManager.default.temporaryDirectory.path)).appending(path: UUID().uuidString)
+		let folder = Files.temporaryURL()
 
 		// The database is copied as well.
 		progress.totalUnitCount = Int64(reader.size(ofFiles: false) + (reader.entry(of: .database)?.contents?.size ?? 0))
 		try reader.check(copier)
-		try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+		try Files.createPrivateFolder(folder.path)
 
 		defer { try? FileManager.default.removeItem(at: folder) }
 

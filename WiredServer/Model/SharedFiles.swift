@@ -40,12 +40,10 @@ struct SharedFiles {
 
 			for name in names {
 				let path = parent.isEmpty ? name : parent + "/" + name
-				var information = stat()
-
 				if isCancelled() { throw CancellationError() }
 
 				// The server may have deleted or renamed it meanwhile.
-				guard lstat(folder + "/" + path, &information) == 0 else { continue }
+				guard let information = Files.information(at: folder + "/" + path) else { continue }
 
 				if Files.isAttributes(name) {
 					// The copy of the other file has them already.
@@ -54,10 +52,10 @@ struct SharedFiles {
 					continue
 				}
 
-				switch information.st_mode & S_IFMT {
-				case S_IFREG where access(folder + "/" + path, R_OK) == 0 && !Files.isAlias(folder + "/" + path): entries.append((path, UInt64(information.st_size)))
-				case S_IFDIR where !Files.isSame(folder + "/" + path, dataPath): folders.append(path)
-				case S_IFDIR: break
+				switch information.kind {
+				case .file where Files.isReadable(folder + "/" + path) && !Files.isAlias(folder + "/" + path): entries.append((path, information.size))
+				case .folder where !Files.isSame(folder + "/" + path, dataPath): folders.append(path)
+				case .folder: break
 				default: leftOut += try Self.countLeftOut(folder + "/" + path)
 				}
 			}

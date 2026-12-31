@@ -118,10 +118,8 @@ struct BackupReader: Sendable {
 			let path = path(of: entry)
 
 			if entry.role == .files {
-				var information = stat()
-
-				guard lstat(path, &information) == 0, information.st_mode & S_IFMT == (entry.contents == nil ? S_IFDIR : S_IFREG),
-					entry.contents.map({ $0.size == UInt64(information.st_size) }) ?? true, !Files.isAlias(path) else { throw Self.damage(entry.path) }
+				guard let information = Files.information(at: path), information.kind == (entry.contents == nil ? .folder : .file),
+					entry.contents.map({ $0.size == information.size }) ?? true, !Files.isAlias(path) else { throw Self.damage(entry.path) }
 			} else {
 				try compare(entry) { try copier.contents(of: path) }
 			}
@@ -163,12 +161,11 @@ struct BackupReader: Sendable {
 
 		func newPlace(_ entry: Entry) -> String { newPath + entry.path.dropFirst(role.name.count) }
 
-		try FileManager.default.createDirectory(atPath: newPath, withIntermediateDirectories: false,
-			attributes: role == .files ? nil : [.posixPermissions: 0o700])
+		try role == .files ? Files.createFolder(newPath) : Files.createPrivateFolder(newPath)
 
 		for entry in entries {
 			if entry.contents == nil {
-				try FileManager.default.createDirectory(atPath: newPlace(entry), withIntermediateDirectories: false)
+				try Files.createFolder(newPlace(entry))
 			} else {
 				try copy(entry, to: newPlace(entry), copier)
 			}

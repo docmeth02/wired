@@ -97,13 +97,13 @@ enum ServerDatabase {
 
 	/// The settings of the server may be wrong or belong to another one, so the command gets its own.
 	private static func run(_ arguments: String..., on path: String) throws {
-		let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+		let folder = Files.temporaryURL()
 		let settings = folder.appending(path: "wired.conf").path
 		var status: Int32 = -1
 
 		defer { try? FileManager.default.removeItem(at: folder) }
 
-		try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+		try Files.createPrivateFolder(folder.path)
 		try "database = \(path)\n".write(toFile: settings, atomically: false, encoding: .utf8)
 
 		guard let output = WCServer.shared().output(withArguments: ["-d", folder.path, "-f", settings] + arguments, status: &status) else {

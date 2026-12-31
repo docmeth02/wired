@@ -26,9 +26,56 @@ enum Files {
 	}
 
 	static func exists(_ path: String) -> Bool {
-		var information = stat()
+		information(at: path) != nil
+	}
 
-		return lstat(path, &information) == 0
+	struct Information {
+		enum Kind {
+			case file, folder, other
+		}
+
+		let kind: Kind
+		let size: UInt64
+	}
+
+	/// Of a link itself unless it is followed. `nil` if nothing is there, or nobody may know it.
+	static func information(at path: String, followsLinks: Bool = false) -> Information? {
+		var information = Darwin.stat()
+
+		guard (followsLinks ? stat(path, &information) : lstat(path, &information)) == 0 else { return nil }
+
+		let kind: Information.Kind = switch information.st_mode & S_IFMT {
+		case S_IFREG: .file
+		case S_IFDIR: .folder
+		default: .other
+		}
+
+		return Information(kind: kind, size: UInt64(information.st_size))
+	}
+
+	static func isFolder(_ path: String) -> Bool {
+		information(at: path, followsLinks: true)?.kind == .folder
+	}
+
+	/// Why what is there can't be reached, or `nil`.
+	static func error(at path: String) -> Int32? {
+		var information = Darwin.stat()
+
+		return stat(path, &information) == 0 ? nil : errno
+	}
+
+	static func isReadable(_ path: String) -> Bool { access(path, R_OK) == 0 }
+	static func isWritable(_ path: String) -> Bool { access(path, W_OK) == 0 }
+	static func isAbsolute(_ path: String) -> Bool { path.hasPrefix("/") }
+
+	/// Without "." and "..", whatever is there.
+	static func standardized(_ path: String) -> String { (path as NSString).standardizingPath }
+
+	/// Where something can be put for a moment. Nothing is there yet, and no link is in the path.
+	static func temporaryURL() -> URL {
+		let folder = FileManager.default.temporaryDirectory
+
+		return ((try? realPath(folder.path)).map { URL(filePath: $0) } ?? folder).appending(path: UUID().uuidString)
 	}
 
 	/// The upper octet of kIsAlias in Finder.h, which Swift can't import.
@@ -111,14 +158,14 @@ enum Files {
 
 	/// Whether both are names of the same file.
 	static func isSame(_ path: String, _ otherPath: String) -> Bool {
-		var information = stat(), otherInformation = stat()
+		var information = Darwin.stat(), otherInformation = Darwin.stat()
 
 		return lstat(path, &information) == 0 && lstat(otherPath, &otherInformation) == 0
 			&& information.st_dev == otherInformation.st_dev && information.st_ino == otherInformation.st_ino
 	}
 
 	static func volume(of path: String) -> dev_t? {
-		var information = stat()
+		var information = Darwin.stat()
 
 		return stat(path, &information) == 0 ? information.st_dev : nil
 	}
@@ -136,7 +183,7 @@ enum Files {
 
 	/// Whether it is this folder, or somewhere in it, whatever the name of the folder is. The path itself may not exist.
 	static func isInside(_ path: String, _ folder: String) -> Bool {
-		var information = stat(), folderInformation = stat()
+		var information = Darwin.stat(), folderInformation = Darwin.stat()
 		var path = resolved(path)
 
 		guard stat(folder, &folderInformation) == 0 else { return path == folder || path.hasPrefix(folder + "/") }
@@ -152,6 +199,76 @@ enum Files {
 
 			path = parent
 		}
+	}
+
+	/// The folders in which people keep their files. What is in others belongs to the system.
+	static var foldersForDocuments: [String] { [resolved(NSHomeDirectory()), "/Users/Shared", "/Volumes"] }
+
+	/// Whether programs keep their files in a folder with this name, also if it is in one of those.
+	static func isForPrograms(_ name: some StringProtocol) -> Bool { name.lowercased() == "library" }
+
+	// MARK: - Changing
+
+	/// Nobody else can see what is in it. Fails if something is there.
+	static func createPrivateFolder(_ path: String, withParents: Bool = false) throws {
+		try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: withParents, attributes: [.posixPermissions: 0o700])
+	}
+
+	static func createFolder(_ path: String) throws {
+		try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: false)
+	}
+
+	/// Nobody else can read it.
+	static func createPrivateFile(_ path: String, _ contents: Data) throws {
+		guard FileManager.default.createFile(atPath: path, contents: contents, attributes: [.posixPermissions: 0o600]) else {
+			throw FileError.unwritable(path, errno)
+		}
+	}
+
+	/// An empty one.
+	static func removeFolder(_ path: String) -> Bool { rmdir(path) == 0 }
+
+	/// Gives a file a second name. Folders have only one, and so do files on some volumes.
+	static func link(_ path: String, to newPath: String) -> Bool { Darwin.link(path, newPath) == 0 }
+
+	/// At once, so that something is there at any moment. What was there is gone.
+	static func replace(_ path: String, with otherPath: String) throws {
+		guard Darwin.rename(otherPath, path) == 0 else { throw moveError(path) }
+	}
+
+	/// Each gets the name of the other, at once. Not every volume can do this.
+	static func exchange(_ path: String, with otherPath: String) -> Bool {
+		renamex_np(otherPath, path, UInt32(RENAME_SWAP)) == 0
+	}
+
+	/// Of a folder, for one program at a time. It ends with the process as well.
+	struct Lock {
+		private let descriptor: Int32
+
+		/// `nil` if another program has it, unless this waits.
+		init?(_ folder: String, waits: Bool) {
+			descriptor = open(folder, O_RDONLY | O_CLOEXEC)
+
+			guard descriptor >= 0, flock(descriptor, waits ? LOCK_EX : LOCK_EX | LOCK_NB) == 0 else {
+				close(descriptor)
+
+				return nil
+			}
+		}
+
+		func unlock() {
+			close(descriptor)
+		}
+	}
+
+	/// Another one after the computer was started again.
+	static var bootSession: String {
+		var session = [UInt8](repeating: 0, count: 64)
+		var size = session.count
+
+		sysctlbyname("kern.bootsessionuuid", &session, &size, nil, 0)
+
+		return String(decoding: session.prefix { $0 != 0 }, as: UTF8.self)
 	}
 
 	/// Never replaces anything.
@@ -177,9 +294,7 @@ enum Files {
 		lchmod(path, 0o700)
 
 		for name in try FileManager.default.subpathsOfDirectory(atPath: path) {
-			var information = stat()
-
-			if lstat(path + "/" + name, &information) == 0, information.st_mode & S_IFMT == S_IFDIR {
+			if information(at: path + "/" + name)?.kind == .folder {
 				chmod(path + "/" + name, 0o700)
 			}
 		}

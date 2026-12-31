@@ -70,12 +70,11 @@ struct ServerFiles {
 
 		if String(data: data, encoding: .utf8) != nil { return try open(path) }
 
-		let copy = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+		let copy = Files.temporaryURL()
 
 		defer { try? FileManager.default.removeItem(at: copy) }
 
-		FileManager.default.createFile(atPath: copy.path, contents: Data(text(of: data).utf8),
-			attributes: [.posixPermissions: 0o600])
+		try Files.createPrivateFile(copy.path, Data(text(of: data).utf8))
 
 		return try open(copy.path)
 	}

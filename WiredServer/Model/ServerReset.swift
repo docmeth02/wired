@@ -184,10 +184,8 @@ struct ServerReset {
 		let sharesData = Files.isInside(dataPath, filesPath)
 
 		for item in items() {
-			var information = stat()
-
-			if lstat(item.path, &information) == 0,
-				information.st_mode & S_IFMT != (item.isFolder ? S_IFDIR : S_IFREG) || Files.isInside(dataPath, item.path) {
+			if let information = Files.information(at: item.path),
+				information.kind != (item.isFolder ? .folder : .file) || Files.isInside(dataPath, item.path) {
 				throw WCErrorWithDescription(String(localized: "“\(item.path)” is not what the server needs there"),
 					String(localized: "Nothing was changed. Correct the path in etc/wired.conf in the data folder first."))
 			}
@@ -200,16 +198,12 @@ struct ServerReset {
 	}
 
 	private static func createDefault(_ name: String, at path: String) throws {
-		let data = try Data(contentsOf: URL(filePath: WCInstaller.path(ofDefault: name)))
-
-		guard FileManager.default.createFile(atPath: path, contents: data, attributes: [.posixPermissions: 0o600]) else {
-			throw WCErrorWithDescription(String(localized: "Could not create “\(path)”"), String(cString: strerror(errno)))
-		}
+		try Files.createPrivateFile(path, Data(contentsOf: URL(filePath: WCInstaller.path(ofDefault: name))))
 	}
 
 	/// A link that leads there must not lead nowhere.
 	private static func createPictureFolder(at path: String) throws {
-		try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+		try Files.createPrivateFolder(path)
 	}
 
 	private func createConfig(at path: String) throws {

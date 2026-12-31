@@ -26,7 +26,7 @@ struct FileExchange {
 	private struct List: Codable {
 		var wasRunning: Bool
 		/// The system starts the server at login, but only once.
-		var bootSession = FileExchange.bootSession
+		var bootSession = Files.bootSession
 		/// Of a backup. Without it, it is a reset.
 		var isRestore: Bool?
 		let moves: [Move]
@@ -76,16 +76,14 @@ struct FileExchange {
 
 	/// Of several copies of the application, only one can move files.
 	static func withLock<Value>(waits: Bool, _ body: () throws -> Value) throws -> Value {
-		try FileManager.default.createDirectory(at: parentFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+		try Files.createPrivateFolder(parentFolder.path, withParents: true)
 
-		let descriptor = open(parentFolder.path, O_RDONLY | O_CLOEXEC)
-
-		defer { close(descriptor) }
-
-		guard descriptor >= 0, flock(descriptor, waits ? LOCK_EX : LOCK_EX | LOCK_NB) == 0 else {
+		guard let lock = Files.Lock(parentFolder.path, waits: waits) else {
 			throw WCErrorWithDescription(String(localized: "The files of the server are in use"),
 				String(localized: "Another copy of Wired Classic Server resets, backs up or restores the server. Try again in a moment."))
 		}
+
+		defer { lock.unlock() }
 
 		return try body()
 	}
@@ -173,7 +171,7 @@ struct FileExchange {
 	}
 
 	private static func replacedPlaces(_ moves: [Move], _ folder: URL) -> [URL] {
-		[folder.deletingPathExtension()] + moves.compactMap(\.savedPath).filter { $0.hasPrefix("/") }.map { URL(filePath: $0) }
+		[folder.deletingPathExtension()] + moves.compactMap(\.savedPath).filter(Files.isAbsolute).map { URL(filePath: $0) }
 	}
 
 	/// The server runs again, so nothing has to be remembered any more.
@@ -210,11 +208,10 @@ struct FileExchange {
 	static func createFolder(_ stage: Stage = .unfinished) throws -> URL {
 		let parent = parentFolder
 		let folder = URL(filePath: Files.freePath(parent.appending(path: dateName()).path) + stage.rawValue, directoryHint: .isDirectory)
-		let attributes = [FileAttributeKey.posixPermissions: 0o700]
 
-		try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true, attributes: attributes)
+		try Files.createPrivateFolder(parent.path, withParents: true)
 		// Fails if it is there already.
-		try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: attributes)
+		try Files.createPrivateFolder(folder.path)
 
 		return folder
 	}
@@ -244,7 +241,7 @@ struct FileExchange {
 			var unusedName = name
 			var number = 2
 
-			while !names.insert(unusedName.lowercased()).inserted || unusedName.hasPrefix("/") && Files.exists(unusedName) {
+			while !names.insert(unusedName.lowercased()).inserted || Files.isAbsolute(unusedName) && Files.exists(unusedName) {
 				unusedName = "\(name) \(number)"
 				number += 1
 			}
@@ -301,10 +298,9 @@ struct FileExchange {
 	/// damaged one, and move it away. So it gets a second name, and then the other one replaces it at once. If the power fails,
 	/// the second name must be there before the first is gone.
 	private static func replace(_ path: String, with otherPath: String, savingAs savedPath: String) throws {
-		if Files.isSame(path, savedPath) || link(path, savedPath) == 0 {
+		if Files.isSame(path, savedPath) || Files.link(path, to: savedPath) {
 			try? Files.synchronize((savedPath as NSString).deletingLastPathComponent)
-
-			guard Darwin.rename(otherPath, path) == 0 else { throw Files.moveError(path) }
+			try Files.replace(path, with: otherPath)
 		} else {
 			// Folders have only one name, and so do files on some volumes.
 			try Files.rename(path, to: savedPath)
@@ -346,15 +342,6 @@ struct FileExchange {
 	/// Whether nothing is left to do but to start the server.
 	static var isReplaced: Bool {
 		unfinishedFolders.allSatisfy { stage(of: $0) == .replaced }
-	}
-
-	private static var bootSession: String {
-		var session = [UInt8](repeating: 0, count: 64)
-		var size = session.count
-
-		sysctlbyname("kern.bootsessionuuid", &session, &size, nil, 0)
-
-		return String(decoding: session.prefix { $0 != 0 }, as: UTF8.self)
 	}
 
 	/// Puts the old files back, unless all new ones are in their places already. The server runs again if it was running before,
@@ -431,7 +418,7 @@ struct FileExchange {
 
 		guard Files.exists(path), stage(of: folder) == .unfinished || list(in: folder) != nil else {
 			// Nothing has been moved without it. If it was lost, whatever is in the folder stays there.
-			if rmdir(folder.path) != 0 {
+			if !Files.removeFolder(folder.path) {
 				try Files.rename(folder.path, to: Files.freePath(folder.deletingPathExtension().path))
 			}
 
@@ -475,7 +462,7 @@ struct FileExchange {
 			try synchronize(list.moves, in: folder)
 			folder = try setStage(.prepared, of: folder)
 
-			let wouldHaveStarted = list.bootSession != bootSession && WCLaunchAgent.shared().startsAtLogin()
+			let wouldHaveStarted = list.bootSession != Files.bootSession && WCLaunchAgent.shared().startsAtLogin()
 
 			return (list.wasRunning || wouldHaveStarted, keepsNewFiles ? unused.map { URL(filePath: $0) } : [])
 		} catch {
@@ -491,7 +478,7 @@ struct FileExchange {
 
 		if !Files.exists(place) { return place }
 
-		guard let savedPath = move.savedPath, savedPath.hasPrefix("/"), !Files.exists(savedPath), !Files.exists(path) else { return nil }
+		guard let savedPath = move.savedPath, Files.isAbsolute(savedPath), !Files.exists(savedPath), !Files.exists(path) else { return nil }
 
 		return Files.volume(of: place) == Files.volume(of: folder.path) ? place : nil
 	}
@@ -537,7 +524,7 @@ struct FileExchange {
 	}
 
 	private static func absolutePath(_ path: String, in folder: URL) -> String {
-		path.hasPrefix("/") ? path : folder.appending(path: path).path
+		Files.isAbsolute(path) ? path : folder.appending(path: path).path
 	}
 
 	static func absolutePath(_ path: String) -> String {

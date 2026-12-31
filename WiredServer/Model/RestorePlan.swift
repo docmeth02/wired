@@ -26,7 +26,7 @@ struct RestorePlan {
 	/// A folder that was chosen before is only checked again.
 	init(_ reader: BackupReader, settings: BackupSettings, mark: String?, server: ServerFiles, filesPath: String?) throws {
 		let standard = try WCConfig(contentsOfFile: WCInstaller.path(ofDefault: ServerFiles.configFile))
-		let copy = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+		let copy = Files.temporaryURL()
 
 		defer { try? FileManager.default.removeItem(at: copy) }
 
@@ -142,17 +142,15 @@ struct RestorePlan {
 
 	/// Links in the data folder only count if this server uses them already.
 	private static func isUsable(_ setting: String, isFolder: Bool, companions: [String], taken: [String], currentPath: String?) -> Bool {
-		let unresolved = (WCExpandWiredPath(setting) as NSString).standardizingPath, place = Files.resolved(unresolved)
-		let folder = (WCExpandWiredPath("") as NSString).standardizingPath
+		let unresolved = Files.standardized(WCExpandWiredPath(setting)), place = Files.resolved(unresolved)
+		let folder = Files.standardized(WCExpandWiredPath(""))
 
 		guard let name = [folder, dataPath].first(where: { unresolved.hasPrefix($0 + "/") }).map({ unresolved.dropFirst($0.count + 1) }),
 			!name.split(separator: "/").contains(where: { $0.hasPrefix(".") }),
 			place.hasPrefix(dataPath + "/") || place == currentPath,
 			WCInstaller.missingFolder(ofPath: place, outside: WCDataPath()) == nil else { return false }
 
-		var information = stat()
-
-		guard stat((place as NSString).deletingLastPathComponent, &information) == 0, information.st_mode & S_IFMT == S_IFDIR,
+		guard Files.isFolder((place as NSString).deletingLastPathComponent),
 			!Files.exists(place) || isOwn(place, isFolder: isFolder) else { return false }
 
 		return !([place] + companions.map { place + $0 }).contains { path in
@@ -168,12 +166,11 @@ struct RestorePlan {
 
 	/// Whether the server may have made it. A folder only counts with its mark.
 	private static func isOwn(_ path: String, isFolder: Bool) -> Bool {
-		var information = stat()
-
-		guard lstat(path, &information) == 0 else { return false }
-
-		return isFolder ? information.st_mode & S_IFMT == S_IFDIR && Files.exists(path + "/" + ServerFiles.markOfPictures)
-			: information.st_mode & S_IFMT == S_IFREG
+		switch Files.information(at: path)?.kind {
+		case .file: !isFolder
+		case .folder: isFolder && Files.exists(path + "/" + ServerFiles.markOfPictures)
+		default: false
+		}
 	}
 
 	/// Also what lies at the places of the backup, but isn't in it. What can't be found stays, as the settings don't lead there

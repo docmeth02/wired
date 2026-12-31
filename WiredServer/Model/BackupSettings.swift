@@ -32,9 +32,7 @@ struct BackupSettings: Sendable {
 
 	/// Writes them into a new file.
 	func createConfig(at path: String) throws -> WCConfig {
-		guard FileManager.default.createFile(atPath: path, contents: Data(text.utf8), attributes: [.posixPermissions: 0o600]) else {
-			throw FileError.unwritable(path, errno)
-		}
+		try Files.createPrivateFile(path, Data(text.utf8))
 
 		return try WCConfig(contentsOfFile: path)
 	}

@@ -58,7 +58,7 @@ struct ServerBackup: Sendable {
 
 		let folder = Files.freePath(path + Self.incompleteSuffix)
 
-		try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+		try Files.createPrivateFolder(folder)
 
 		do {
 			let leftOut = try write(to: folder, server, sources, shared)
@@ -83,7 +83,7 @@ struct ServerBackup: Sendable {
 	/// complete, as "….incomplete".
 	private static func replace(_ path: String, with folder: String) throws {
 		if Files.exists(path) {
-			guard renamex_np(folder, path, UInt32(RENAME_SWAP)) == 0 else {
+			guard Files.exchange(path, with: folder) else {
 				// Not every volume can do this.
 				let oldPath = Files.freePath(path + ".old")
 
@@ -126,9 +126,9 @@ struct ServerBackup: Sendable {
 	}
 
 	private static func size(of path: String) -> UInt64 {
-		var information = stat()
+		guard let information = Files.information(at: path, followsLinks: true), information.kind == .file else { return 0 }
 
-		return stat(path, &information) == 0 && information.st_mode & S_IFMT == S_IFREG ? UInt64(information.st_size) : 0
+		return information.size
 	}
 
 	/// What there is, the database first: what is newer in the others gets into it when the server starts.
@@ -137,9 +137,7 @@ struct ServerBackup: Sendable {
 			guard let path = server.path(of: role) else { return nil }
 
 			guard FileManager.default.fileExists(atPath: path) else {
-				var information = stat()
-
-				if stat(path, &information) != 0, ![ENOENT, ENOTDIR].contains(errno) { throw FileError.unreadable(path, errno) }
+				if let code = Files.error(at: path), ![ENOENT, ENOTDIR].contains(code) { throw FileError.unreadable(path, code) }
 
 				try Self.checkFolder(of: path)
 
@@ -220,7 +218,7 @@ struct ServerBackup: Sendable {
 		if let shared {
 			let name = Backup.Role.files.name
 
-			try FileManager.default.createDirectory(atPath: folder + "/" + name, withIntermediateDirectories: false)
+			try Files.createFolder(folder + "/" + name)
 			files.append(Backup.File(role: .files, path: name))
 
 			// The types of folders come first: if somebody moves a drop box meanwhile, nothing of it is in the backup without its type.
@@ -231,7 +229,7 @@ struct ServerBackup: Sendable {
 				let copy = folder + "/" + name + "/" + path
 
 				if size == nil {
-					try FileManager.default.createDirectory(atPath: copy, withIntermediateDirectories: false)
+					try Files.createFolder(copy)
 					files.append(Backup.File(role: .files, path: Backup.encoded(name + "/" + path)))
 
 					continue
@@ -277,7 +275,7 @@ struct ServerBackup: Sendable {
 		while !ServerDatabase.isComplete(at: path), WCServer.shared().isRunning(), ContinuousClock.now < deadline {
 			if progress.isCancelled { throw CancellationError() }
 
-			usleep(50_000)
+			Thread.sleep(forTimeInterval: 0.05)
 		}
 	}
 
@@ -299,13 +297,13 @@ struct ServerBackup: Sendable {
 		try checkFolder(of: path)
 		try checkFolder(of: markPath)
 
-		throw FileError.unreadable(path, access(markPath, R_OK) == 0 ? EIO : errno)
+		throw FileError.unreadable(path, Files.isReadable(markPath) ? EIO : errno)
 	}
 
 	private func copyPictures(from path: String, to newPath: String, _ copier: FileCopier) throws -> [(String, FileCopier.Contents)] {
 		let path = try Files.realPath(path)
 
-		try FileManager.default.createDirectory(atPath: newPath, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+		try Files.createPrivateFolder(newPath)
 
 		return try FileManager.default.contentsOfDirectory(atPath: path).filter { !$0.hasPrefix(".") || $0 == ServerFiles.markOfPictures }.compactMap { name in
 			do {
@@ -322,11 +320,7 @@ struct ServerBackup: Sendable {
 		let path = folder + "/" + Backup.listName, encoder = PropertyListEncoder()
 
 		encoder.outputFormat = .xml
-
-		guard FileManager.default.createFile(atPath: path, contents: try encoder.encode(backup), attributes: [.posixPermissions: 0o600]) else {
-			throw FileError.unwritable(path, errno)
-		}
-
+		try Files.createPrivateFile(path, encoder.encode(backup))
 		try Files.synchronize(path)
 		try? Files.synchronize(folder)
 	}
