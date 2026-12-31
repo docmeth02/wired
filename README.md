@@ -97,7 +97,7 @@ Get it from [Releases](https://github.com/docmeth02/wired/releases). The apps ru
 | Version | What it is | Needs |
 |---|---|---|
 | **[2.1 beta 2](https://github.com/docmeth02/wired/releases/tag/v2.1-beta2)** | Everything on this page. You need it on both sides, client and server | macOS 14 |
-| **[2.0](https://github.com/docmeth02/wired/releases/tag/v2.0-rc1)**, release candidate | The new Wired Classic and Wired Classic Server, without the new features of 2.1 | macOS 14 |
+| **[2.0](https://github.com/docmeth02/wired/releases/tag/v2.0)** | The finished version: the new Wired Classic and Wired Classic Server, without the new features of 2.1 | macOS 14 |
 | **[1.4.3](https://github.com/docmeth02/wired/releases/tag/v1.4.3)** | The original Wired Classic and its Wired Server. They still get fixes, but no new features | macOS 12 |
 
 **Do you have macOS 12 or 13? Then stay with 1.4.x and don't replace your apps with the new ones.** The new Wired Classic has the same name as the original, but it needs macOS 14 and doesn't open on anything older.

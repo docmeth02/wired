@@ -8,7 +8,7 @@ The whole project is called Wired Classic, and so are its releases.
 
 | Version | Apps in it | Needs |
 |---|---|---|
-| **2.0**, release candidate | The new Wired Classic and Wired Classic Server | macOS 14 |
+| **2.0** | The new Wired Classic and Wired Classic Server | macOS 14 |
 | **1.4.x** | The original Wired Classic and Wired Server | macOS 12 |
 
 There are also command line programs for macOS and Linux. The first three betas of 2.0 called the new apps Wired Client and Wired Server.
