@@ -346,4 +346,31 @@ final class RestoredPlacesTests: RestoreTestCase {
 			XCTAssertTrue($0.localizedDescription.hasPrefix("There is not enough space"), $0.localizedDescription)
 		}
 	}
+
+	/// Windows stores what it doesn't allow in a name as other characters, which are still there after the backup was copied to a Mac.
+	func testNamesFromWindows() async throws {
+		_ = try await makeServer()
+
+		let names = ["Is it?.txt": "Is it\u{F03F}.txt", "a:b. ": "a\u{F03A}b.\u{F020}", "aux.txt": "au\u{F078}.txt", "Icon\r": "Icon\u{F00D}"]
+
+		try FileManager.default.createDirectory(atPath: path("files/What?"), withIntermediateDirectories: false)
+
+		for name in names.keys {
+			try write(name, to: "files/What?/" + name)
+		}
+
+		try backUp(includesFiles: true)
+
+		for (name, stored) in names {
+			try FileManager.default.moveItem(atPath: url.path + "/files/What?/" + name, toPath: url.path + "/files/What?/" + stored)
+		}
+
+		try FileManager.default.moveItem(atPath: url.path + "/files/What?", toPath: url.path + "/files/What\u{F03F}")
+		_ = try await replaceServer()
+		_ = try restore()
+
+		for name in names.keys {
+			XCTAssertEqual(read("files/What?/" + name), name)
+		}
+	}
 }

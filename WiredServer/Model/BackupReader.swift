@@ -109,7 +109,31 @@ struct BackupReader: Sendable {
 	}
 
 	private func path(of entry: Entry) -> String {
-		folder + "/" + entry.path
+		let path = folder + "/" + entry.path
+
+		return Files.exists(path) ? path : folder + "/" + entry.path.split(separator: "/").map(Self.nameInWindows).joined(separator: "/")
+	}
+
+	/// As the server stores it on Windows, which doesn't allow every name. It stays like this in a backup that is copied from there.
+	private static func nameInWindows(_ name: Substring) -> String {
+		var scalars = Array(name.unicodeScalars)
+
+		func replace(_ index: Int) {
+			scalars[index] = Unicode.Scalar(0xF000 + scalars[index].value)!
+		}
+
+		for index in scalars.indices where scalars[index].value < 0x20 || "<>:\"|?*\\".unicodeScalars.contains(scalars[index]) {
+			replace(index)
+		}
+
+		if scalars.last == "." || scalars.last == " " { replace(scalars.count - 1) }
+
+		// Those of devices, whatever comes after the first dot.
+		if let device = String(String.UnicodeScalarView(scalars)).prefixMatch(of: /(?i)(con|prn|aux|nul|(com|lpt)[0-9¹²³]) *(\.|$)/) {
+			replace(device.1.unicodeScalars.count - 1)
+		}
+
+		return String(String.UnicodeScalarView(scalars))
 	}
 
 	/// The shared files can be very many. What is in them is compared when they are copied, before anything is replaced.
