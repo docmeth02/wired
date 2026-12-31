@@ -15,6 +15,8 @@ struct PictureView: View {
 	var didTurn: () -> Void = {}
 
 	@State private var playback = PicturePlayback()
+	/// What this view has told that it shows.
+	@State private var seen: RemotePicture?
 	@Environment(\.accessibilityReduceMotion) private var reducesMotion
 
 	private var remote: RemotePicture { session.pictures.picture(picture, of: entry) }
@@ -48,10 +50,19 @@ struct PictureView: View {
 		.accessibilityValue(remote.stateDescription)
 		.accessibilityHint(hint(for: remote))
 		.accessibilityAddTraits(.isImage)
-		.onAppear { session.pictures.appear(remote) }
-		.onDisappear { session.pictures.disappear(remote) }
+		.onAppear { see(remote) }
+		.onDisappear { see(nil) }
+		.onChange(of: ObjectIdentifier(remote)) { see(remote) }
 		.onChange(of: session.settings.pictureOptions.loading) { session.pictures.update() }
 		.onChange(of: remote.dimensions, didTurn)
+	}
+
+	private func see(_ remote: RemotePicture?) {
+		guard remote !== seen else { return }
+
+		seen.map(session.pictures.disappear)
+		seen = remote
+		remote.map(session.pictures.appear)
 	}
 
 	/// The size on the screen, which fits into the width that is there.

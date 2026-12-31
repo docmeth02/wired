@@ -784,11 +784,11 @@ static wi_boolean_t wr_readline_wait_for_rest(wi_uinteger_t length) {
 	pfd.events	= POLLIN;
 	
 	interval	= ((length > 1) ? WR_READLINE_SEQUENCE_TIMEOUT : WR_READLINE_ESCAPE_TIMEOUT) / 1000.0;
-	deadline	= wi_time_interval() + interval;
+	deadline	= wi_monotonic_time_interval() + interval;
 	
 	do {
 		result		= poll(&pfd, 1, interval * 1000.0);
-		interval	= deadline - wi_time_interval();
+		interval	= deadline - wi_monotonic_time_interval();
 	} while(result < 0 && errno == EINTR && interval > 0.0 && wr_running);
 	
 	return (result > 0);

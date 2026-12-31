@@ -11,6 +11,10 @@ struct TranscriptView: NSViewRepresentable {
 	var actions: (Transcript.Entry.ID) -> [TranscriptAction] = { _ in [] }
 	var reactions: TranscriptReactions?
 	var pictures: TranscriptPictures?
+	/// The picture of a user as it is now.
+	var icon: (Person) -> Icon? = { $0.icon }
+	/// Changes with what `icon` returns.
+	var iconRevision = 0
 	let controller: TranscriptController
 
 	@Environment(\.openURL) private var openURL
@@ -29,6 +33,7 @@ struct TranscriptView: NSViewRepresentable {
 		container.show(controller.scrollView)
 		controller.show(transcript, with: look)
 		controller.markEntry(firstUnreadID)
+		controller.showIcons(icon, revision: iconRevision)
 	}
 }
 
@@ -107,6 +112,8 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 	fileprivate weak var linkOpener: LinkOpener?
 	fileprivate var reactions: TranscriptReactions?
 	fileprivate var pictures: TranscriptPictures?
+	fileprivate private(set) var icon: (Person) -> Icon? = { $0.icon }
+	private var iconRevision = 0
 	fileprivate var actions: (Transcript.Entry.ID) -> [TranscriptAction] = { _ in [] }
 
 	/// What is less than so many screens away is nearby.
@@ -225,6 +232,16 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 	func scrollToEnd() {
 		(openingID, revealedID) = (nil, nil)
 		textView.scrollToEndOfDocument(nil)
+	}
+
+	/// Draws the pictures of the users again if one has changed. The text stays as it is.
+	fileprivate func showIcons(_ icon: @escaping (Person) -> Icon?, revision: Int) {
+		self.icon = icon
+
+		if revision != iconRevision {
+			iconRevision = revision
+			textView.needsDisplay = true
+		}
 	}
 
 	/// Draws a line above an entry, or none.
@@ -964,6 +981,9 @@ private final class TranscriptTextView: NSTextView {
 		// Nothing else says that the pointer is not here any more.
 		if window == nil {
 			pointerMoved(to: nil)
+		} else {
+			// The system can leave that out in a window that is not on the screen.
+			updateTrackingAreas()
 		}
 
 		updatePictures()
@@ -1084,7 +1104,7 @@ private final class TranscriptTextView: NSTextView {
 			let glyph = layoutManager.glyphIndexForCharacter(at: range.location)
 			let line = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
 
-			Avatar.draw(nick: speaker.nick, icon: speaker.icon, in: NSRect(x: origin.x + textContainer.lineFragmentPadding,
+			Avatar.draw(nick: speaker.nick, icon: controller?.icon(speaker), in: NSRect(x: origin.x + textContainer.lineFragmentPadding,
 				y: origin.y + line.maxY - TranscriptStyle.avatarSize / 2 - 2, width: TranscriptStyle.avatarSize, height: TranscriptStyle.avatarSize))
 		}
 

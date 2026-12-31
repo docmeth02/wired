@@ -14,7 +14,7 @@ struct MainView: View {
 		}
 		.frame(minWidth: 720, minHeight: 480)
 		.sheet(isPresented: .constant(model.progress != nil)) {
-			ProgressSheet(message: model.progress ?? "")
+			ProgressSheet(message: model.progress ?? "", operation: model.operation)
 		}
 	}
 
@@ -69,17 +69,45 @@ struct PageList: View {
 
 struct ProgressSheet: View {
 	let message: String
+	var operation: Progress?
 
 	var body: some View {
-		HStack(spacing: 12) {
-			ProgressView()
-				.controlSize(.small)
-				.accessibilityLabel(message)
-			Text(message)
+		Group {
+			if let operation {
+				// It is changed by another thread, many times in a second.
+				TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+					bar(for: operation)
+				}
+			} else {
+				HStack(spacing: 12) {
+					ProgressView()
+						.controlSize(.small)
+						.accessibilityLabel(message)
+					Text(message)
+				}
+			}
 		}
 		.padding(20)
 		.frame(minWidth: 300, alignment: .leading)
 		.interactiveDismissDisabled()
+	}
+
+	private func bar(for operation: Progress) -> some View {
+		VStack(alignment: .leading, spacing: 12) {
+			// Without the number, it is not known yet how much there is to do.
+			ProgressView(value: operation.totalUnitCount > 0 ? min(operation.fractionCompleted, 1) : nil) {
+				Text(message)
+			}
+			.progressViewStyle(.linear)
+			.frame(width: 320)
+
+			HStack {
+				Spacer()
+				Button("Cancel", role: .cancel) { operation.cancel() }
+					.keyboardShortcut(.cancelAction)
+					.disabled(!operation.isCancellable || operation.isCancelled)
+			}
+		}
 	}
 }
 

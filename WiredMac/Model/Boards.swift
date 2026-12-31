@@ -348,10 +348,12 @@ final class Boards {
 		}
 
 		do {
-			try await session.perform([command]) { message in
+			try await session.perform([command]) { [session] message in
 				switch message {
 				case .board(let board) where boards.count < Self.maximumBoards: boards.append(board)
-				case .entry(let entry) where entry.kind == .post && page.count < 200: page.append(entry)
+				case .entry(let entry) where entry.kind == .post && page.count < 200:
+					session.pictures.received(entry.pictures)
+					page.append(entry)
 				case .commandEnded(_, _, hasMore: true, _, _, _, _): hasMore = true
 				default: break
 				}
@@ -502,7 +504,10 @@ final class Boards {
 			board.invalidate()
 			needsBoards = true
 
-		case .entryAdded(let entry): add(entry, isRepeated: isRepeated)
+		case .entryAdded(let entry):
+			session.pictures.received(entry.pictures)
+			add(entry, isRepeated: isRepeated)
+
 		case .entryChanged(let entry):
 			guard let (board, topic) = find(entry.place, entry.id) else {
 				if entry.isDeleted, !isRepeated {

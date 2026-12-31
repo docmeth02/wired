@@ -11,6 +11,13 @@ enum Question: Equatable {
 	case replaceCertificate
 	case deleteAccount(name: String)
 	case reset(ServerReset.Kind, ServerReset.Contents)
+	case restore(ServerRestore.Contents)
+}
+
+/// What the user wants to back up, and where to.
+struct BackupPlace: Sendable {
+	let url: URL
+	let includesFiles: Bool
 }
 
 /// The dialogs. They wait for the answer, because saving and quitting go on with it; tests answer them instead.
@@ -29,8 +36,15 @@ protocol Prompter: AnyObject {
 	func newPassword(forAdministrator name: String) -> String?
 	/// Tells where everything is that a reset has replaced.
 	func announceReset(replaced urls: [URL])
-	/// Tells that a reset was interrupted and is undone, and where files are that were written meanwhile.
-	func announceRecovery(unused urls: [URL], isRunning: Bool)
+	/// The same for a restore, which may have changed the folder that is shared.
+	func announceRestore(replaced urls: [URL], filesPath: String)
+	/// Tells that a reset or a restore was interrupted and is undone, and where files are that were written meanwhile.
+	func announceRecovery(unused urls: [URL], isRunning: Bool, isRestore: Bool)
+	/// Where a backup goes to, or `nil` if there shall be none. The size of the shared files can take long to find out.
+	func placeForBackup(named name: String, sizeOfFiles: @escaping @Sendable () throws -> UInt64) async -> BackupPlace?
+	/// The one that is restored, or `nil`.
+	func backupToRestore() async -> URL?
+	func announceBackup(_ outcome: ServerBackup.Outcome)
 	/// Whether to try again to put the files back, after whatever was in the way is gone.
 	func triesAgain(after error: any Error) -> Bool
 	func show(_ error: any Error)

@@ -21,6 +21,16 @@ final class TestPrompter: Prompter {
 	private(set) var errors: [NSError] = []
 	private(set) var replaced: [[URL]] = []
 	private(set) var recoveries: [[URL]] = []
+	private(set) var recoveredRestores = 0
+	private(set) var restored: [[URL]] = []
+	private(set) var sharedPaths: [String] = []
+	private(set) var backups: [ServerBackup.Outcome] = []
+	/// Without one, the user cancels. The names are those that were suggested.
+	var backupPlace: BackupPlace?
+	var backupToOpen: URL?
+	private(set) var suggestedNames: [String] = []
+	private(set) var sizesOfFiles: [UInt64] = []
+	var agreesToRestores = false
 	private(set) var recoveryErrors: [NSError] = []
 	/// Removes what is in the way, and says whether to try again.
 	var onRecoveryError: (() -> Bool)?
@@ -29,6 +39,7 @@ final class TestPrompter: Prompter {
 		questions.append(question)
 
 		if case .reset = question { return agreesToResets }
+		if case .restore = question { return agreesToRestores }
 
 		return agreements.contains(question)
 	}
@@ -59,8 +70,29 @@ final class TestPrompter: Prompter {
 		replaced.append(urls)
 	}
 
-	func announceRecovery(unused urls: [URL], isRunning: Bool) {
+	func announceRestore(replaced urls: [URL], filesPath: String) {
+		restored.append(urls)
+		sharedPaths.append(filesPath)
+	}
+
+	func announceRecovery(unused urls: [URL], isRunning: Bool, isRestore: Bool) {
 		recoveries.append(urls)
+		recoveredRestores += isRestore ? 1 : 0
+	}
+
+	func placeForBackup(named name: String, sizeOfFiles: @escaping @Sendable () throws -> UInt64) async -> BackupPlace? {
+		suggestedNames.append(name)
+		sizesOfFiles.append((try? sizeOfFiles()) ?? 0)
+
+		return backupPlace
+	}
+
+	func backupToRestore() async -> URL? {
+		backupToOpen
+	}
+
+	func announceBackup(_ outcome: ServerBackup.Outcome) {
+		backups.append(outcome)
 	}
 
 	func triesAgain(after error: any Error) -> Bool {
@@ -122,6 +154,17 @@ class ServerAppTestCase: XCTestCase {
 		chmod(path(""), 0o700)
 		chmod(path("etc"), 0o700)
 		try FileManager.default.removeItem(at: folder)
+	}
+
+	/// With the whole error, of which only the title would be in the log.
+	nonisolated override func record(_ issue: XCTIssue) {
+		var issue = issue
+
+		if let suggestion = (issue.associatedError as NSError?)?.localizedRecoverySuggestion {
+			issue.compactDescription += " " + suggestion
+		}
+
+		super.record(issue)
 	}
 
 	func path(_ name: String) -> String {
@@ -202,11 +245,125 @@ class ServerAppTestCase: XCTestCase {
 		}
 	}
 
-	/// Starts the server after setting the password of the administrator, if it has none.
+	/// Starts the server after setting the password of the administrator, if it has none. It writes its number when everything is
+	/// ready, also the identities of the accounts, a new database and the folder for pictures.
 	func start(_ model: ServerModel) async throws {
 		prompter.passwords = ["secret"]
 		model.startOrStop()
-		try await wait { model.progress == nil && model.status.isRunning }
+		try await wait { model.progress == nil && model.status.isRunning && !self.read("wired.pid").isEmpty }
+	}
+
+	/// What the server reads in a file with settings, in the order of the lines, without those that it doesn't know.
+	func settings(readByServerFrom data: Data) throws -> [(key: String, value: Data)] {
+		let file = folder.appending(path: "Read.conf"), log = folder.appending(path: "Read.log"), process = Process()
+
+		FileManager.default.createFile(atPath: log.path, contents: nil)
+		// It writes its default values first, and never these.
+		try (Data("total downloads = 4242\n".utf8) + data).write(to: file)
+		process.executableURL = URL(filePath: try XCTUnwrap(WCServer.shared().executablePath()))
+		process.arguments = ["-t", "-D", "-l", "-d", path(""), "-f", file.path]
+		process.standardError = try FileHandle(forWritingTo: log)
+		process.standardOutput = FileHandle.nullDevice
+		try process.run()
+		process.waitUntilExit()
+
+		let lines = try Data(contentsOf: log).split(separator: UInt8(ascii: "\n")).compactMap { line in
+			line.range(of: Data(": Debug:   ".utf8)).map { Data(line[$0.upperBound...]) }
+		}
+		let first = try XCTUnwrap(lines.firstIndex(of: Data("total downloads = 4242".utf8)), "the server has not read it")
+
+		return try lines[(first + 1)...].map { line in
+			let range = try XCTUnwrap(line.range(of: Data(" = ".utf8)))
+
+			return (String(decoding: line[..<range.lowerBound], as: UTF8.self).lowercased(), Self.unescaped(line[range.upperBound...]))
+		}
+	}
+
+	/// The log has "\x1f" for what can't be printed.
+	private static func unescaped(_ data: Data) -> Data {
+		var result = Data(), rest = data[...]
+
+		while let byte = rest.first {
+			if rest.starts(with: Data("\\x".utf8)), let value = UInt8(String(decoding: rest.dropFirst(2).prefix(2), as: UTF8.self), radix: 16) {
+				result.append(value)
+				rest = rest.dropFirst(4)
+			} else {
+				result.append(byte)
+				rest = rest.dropFirst()
+			}
+		}
+
+		return result
+	}
+
+	/// What `session.py` finds.
+	struct Found: Decodable, Equatable {
+		var chat: [String]
+		var ownsChat: Bool
+		var boards: [String]
+		var boardsOfGuests: [String]
+	}
+
+	@discardableResult
+	func runSession(_ action: String, _ model: ServerModel, password: String = "secret", input: Pipe = Pipe(),
+		line: UInt = #line) async throws -> Data {
+		let environment = ProcessInfo.processInfo.environment
+		let process = Process()
+		let output = Pipe()
+
+		process.executableURL = URL(filePath: try XCTUnwrap(environment["PYTHON"], "run this with ctest"))
+		process.arguments = [try XCTUnwrap(environment["WIRED_SERVER_SOURCES"]) + "/Tests/session.py", model.config.port, password, action]
+		process.standardInput = input
+		process.standardOutput = output
+		try process.run()
+		try await wait { !process.isRunning }
+		XCTAssertEqual(process.terminationStatus, 0, line: line)
+
+		return output.fileHandleForReading.readDataToEndOfFile()
+	}
+
+	func look(_ model: ServerModel, password: String = "new password", line: UInt = #line) async throws -> Found {
+		try JSONDecoder().decode(Found.self, from: await runSession("look", model, password: password, line: line))
+	}
+
+	func stop(_ model: ServerModel) async throws {
+		model.startOrStop()
+		try await wait { model.progress == nil && !model.status.isRunning }
+	}
+
+	func identity(of name: String, in file: String) -> String? {
+		file.split(separator: "\n").first { $0.hasPrefix(name + ":") }?.split(separator: ":").first { $0.hasPrefix("id=") }.map(String.init)
+	}
+
+	func query(_ statement: String, at path: String) throws -> String {
+		let process = Process()
+		let output = Pipe()
+
+		process.executableURL = URL(filePath: "/usr/bin/sqlite3")
+		process.arguments = ["file:\(path.replacing(" ", with: "%20"))?immutable=1", statement]
+		process.standardOutput = output
+		try process.run()
+
+		// A pipe holds only a part of a long answer.
+		let answer = output.fileHandleForReading.readDataToEndOfFile()
+
+		process.waitUntilExit()
+		XCTAssertEqual(process.terminationStatus, 0)
+
+		return String(decoding: answer, as: UTF8.self).trimmingCharacters(in: .newlines)
+	}
+
+	func hdiutil(_ arguments: String...) throws {
+		let process = Process()
+
+		process.executableURL = URL(filePath: "/usr/bin/hdiutil")
+		process.arguments = arguments + ["-quiet"]
+		try process.run()
+		process.waitUntilExit()
+
+		guard process.terminationStatus == 0 else {
+			throw WCErrorWithDescription("hdiutil \(arguments.joined(separator: " ")) failed", "")
+		}
 	}
 
 	/// A port whose next one is free as well, below those that the system hands out by itself. Both are reserved until this

@@ -11,7 +11,8 @@ struct ChatView: View {
 		SplitPage(settings: model.settings, pane: .people) {
 			VStack(spacing: 0) {
 				TranscriptView(transcript: chat.transcript, look: model.settings.chatLook, firstUnreadID: chat.firstUnreadID,
-					actions: Self.lineActions(model, session, chat), reactions: Self.reactions(session, chat), pictures: Self.pictures(session), controller: chat.transcriptController)
+					actions: Self.lineActions(model, session, chat), reactions: Self.reactions(session, chat), pictures: Self.pictures(session),
+					icon: { [weak session] in session?.icon(of: $0) }, iconRevision: session.iconRevision, controller: chat.transcriptController)
 					.overlay(alignment: .bottom) { newLinesButton }
 					.overlay(alignment: .top) { searchNote }
 				Divider()

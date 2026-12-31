@@ -657,6 +657,233 @@ class TransferTests: ServerTestCase {
 		}
 	}
 
+	/// Uploads a file until its connection breaks, when the server has half of it.
+	private func loseUpload(of source: URL, to folder: String, _ fixture: Fixture) async throws -> Transfer {
+		try await fixture.server.order("cut 2000000")
+		fixture.transfers.upload(source, to: folder)
+
+		let transfer = try XCTUnwrap(fixture.transfers.transfers.last)
+
+		try await wait { transfer.state == .disconnected || transfer.state == .recovering }
+		alerts.dismiss()
+
+		return transfer
+	}
+
+	/// Changes a file behind the part that servers compare.
+	private func changeEnd(of file: URL) throws {
+		let handle = try FileHandle(forWritingTo: file)
+
+		try handle.seek(toOffset: 3_000_000)
+		try handle.write(contentsOf: Data("changed".utf8))
+		try handle.close()
+	}
+
+	private func checkIsOutdated(_ transfer: Transfer, partial: URL, of content: Data, line: UInt = #line) throws {
+		XCTAssertEqual(transfer.state, .stopped, line: line)
+		XCTAssertEqual(transfer.failure?.contains("changed after its upload had begun"), true, transfer.failure ?? "", line: line)
+		XCTAssertEqual(transfer.failure?.contains("“\(partial.lastPathComponent)”"), true, transfer.failure ?? "", line: line)
+
+		let part = try Data(contentsOf: partial)
+
+		XCTAssertGreaterThan(part.count, LocalFile.checksumLength, line: line)
+		XCTAssertTrue(content.starts(with: part), "the part on the server was changed", line: line)
+		XCTAssertFalse(FileManager.default.fileExists(atPath: partial.deletingPathExtension().path), line: line)
+	}
+
+	/// The part on the server belongs to what the file was before. Without it, the user can send all of the new one.
+	func testChangedUploadIsNotContinued() async throws {
+		let fixture = try await start()
+		let content = randomData(4_000_000)
+		let folder = try makeFolder("Source")
+		let changes: [(name: String, change: (URL) throws -> Void)] = [
+			("date", { try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000_000_000)], ofItemAtPath: $0.path) }),
+			("longer", { try (content + Data("more".utf8)).write(to: $0) }),
+			("shorter", { try content.prefix(1_200_000).write(to: $0) }),
+			("beginning", { try Data(content.reversed()).write(to: $0) }),
+			("end", changeEnd),
+		]
+
+		fixture.transfers.recoveryDelays = []
+
+		for (name, change) in changes {
+			let source = folder.appending(path: name)
+			let partial = fixture.remote.appending(path: "\(name).WiredTransfer")
+
+			try content.write(to: source)
+
+			let transfer = try await loseUpload(of: source, to: "/", fixture)
+
+			try change(source)
+			// As if all of it had been sent before.
+			transfer.hasSentItem = name == "end"
+			fixture.transfers.start(transfer)
+			try await wait { !transfer.isActive }
+			try checkIsOutdated(transfer, partial: partial, of: content)
+
+			// It doesn't matter how often the user tries it.
+			fixture.transfers.start(transfer)
+			try await wait { !transfer.isActive }
+			try checkIsOutdated(transfer, partial: partial, of: content)
+
+			try await fixture.session.perform([.delete(path: "/\(name).WiredTransfer")])
+			fixture.transfers.start(transfer)
+			try await waitForEnd(of: transfer)
+			XCTAssertEqual(transfer.unconfirmedFileCount, 0)
+			XCTAssertEqual(try Data(contentsOf: fixture.remote.appending(path: name)), try Data(contentsOf: source))
+		}
+	}
+
+	/// The user doesn't have to do anything for the transfer to go on, so nobody would notice.
+	func testChangedUploadDoesNotGoOnByItself() async throws {
+		let fixture = try await start()
+		let content = randomData(4_000_000)
+		let folder = try makeFolder("Source")
+
+		for name in Self.usesExtendedServers ? ["login", "recovery"] : ["login"] {
+			let source = folder.appending(path: name)
+
+			try content.write(to: source)
+			fixture.transfers.recoveryDelays = name == "recovery" ? [.seconds(3)] : []
+
+			let transfer = try await loseUpload(of: source, to: "/", fixture)
+
+			try changeEnd(of: source)
+
+			if name == "login" {
+				try await fixture.server.order("drop")
+				try await wait { !fixture.session.isConnected }
+				fixture.session.reconnect()
+			}
+
+			try await wait { transfer.state == .stopped || transfer.state == .finished }
+			try checkIsOutdated(transfer, partial: fixture.remote.appending(path: "\(name).WiredTransfer"), of: content)
+			XCTAssertNotNil(alerts.failure)
+			alerts.dismiss()
+		}
+	}
+
+	/// The other files of the folder are not concerned, and follow when the user has decided.
+	func testFileOfFolderChanges() async throws {
+		let fixture = try await start()
+		let content = randomData(4_000_000)
+		let folder = try makeFolder("Source/Pages")
+
+		for name in ["one", "three", "two"] {
+			try content.write(to: folder.appending(path: name))
+		}
+
+		fixture.transfers.recoveryDelays = []
+		try await fixture.server.order("cut 100000000 2000000")
+		fixture.transfers.upload(folder, to: "/")
+
+		let transfer = fixture.transfers.transfers[0]
+
+		try await wait { !transfer.isActive }
+		XCTAssertEqual(transfer.finishedFileCount, 1)
+
+		// Only one of them has begun.
+		for name in ["one", "three", "two"] {
+			try changeEnd(of: folder.appending(path: name))
+		}
+
+		fixture.transfers.start(transfer)
+		try await wait { !transfer.isActive }
+		try checkIsOutdated(transfer, partial: fixture.remote.appending(path: "Pages/three.WiredTransfer"), of: content)
+		XCTAssertEqual(try names(in: fixture.remote.appending(path: "Pages")), ["one", "three.WiredTransfer"])
+
+		try await fixture.session.perform([.delete(path: "/Pages/three.WiredTransfer")])
+		fixture.transfers.start(transfer)
+		try await waitForEnd(of: transfer)
+		XCTAssertEqual(try Data(contentsOf: fixture.remote.appending(path: "Pages/one")), content)
+
+		for name in ["three", "two"] {
+			XCTAssertEqual(try Data(contentsOf: fixture.remote.appending(path: "Pages/\(name)")), try Data(contentsOf: folder.appending(path: name)))
+		}
+	}
+
+	/// The user can't see there what the server has.
+	func testChangedUploadInDropBox() async throws {
+		let fixture = try await start(login: "guest")
+		let content = randomData(4_000_000)
+		let folder = try makeFolder("Source")
+
+		fixture.transfers.recoveryDelays = []
+
+		for name in ["beginning", "end"] {
+			let source = folder.appending(path: name)
+
+			try content.write(to: source)
+
+			let transfer = try await loseUpload(of: source, to: "/Drop Box", fixture)
+
+			if name == "beginning" {
+				try Data(content.reversed()).write(to: source)
+			} else {
+				try changeEnd(of: source)
+			}
+
+			fixture.transfers.start(transfer)
+			try await wait { !transfer.isActive }
+			try checkIsOutdated(transfer, partial: fixture.remote.appending(path: "Drop Box/\(name).WiredTransfer"), of: content)
+		}
+	}
+
+	/// The upload would continue what another one has left, but has to wait for hours.
+	func testUploadChangesInQueue() async throws {
+		let fixture = try await start()
+		let folder = try makeFolder("Source")
+		let content = randomData(4_000_000)
+
+		try await limitUploads(fixture)
+
+		for name in ["one", "two"] {
+			try content.write(to: folder.appending(path: name))
+		}
+
+		try content.prefix(2_000_000).write(to: fixture.remote.appending(path: "two.WiredTransfer"))
+		try await fixture.server.order("hold 500000")
+		fixture.transfers.upload(folder.appending(path: "one"), to: "/")
+		try await wait { fixture.transfers.transfers[0].state == .running }
+		fixture.transfers.upload(folder.appending(path: "two"), to: "/")
+
+		let second = fixture.transfers.transfers[1]
+
+		try await wait { second.state == .queuedByServer(position: 1) }
+		try changeEnd(of: folder.appending(path: "two"))
+		try await fixture.server.order("release")
+		try await wait { fixture.transfers.transfers.allSatisfy { !$0.isActive } }
+		XCTAssertEqual(fixture.transfers.transfers[0].state, .finished)
+		try checkIsOutdated(second, partial: fixture.remote.appending(path: "two.WiredTransfer"), of: content)
+	}
+
+	/// All of the file had arrived before it was changed, but the client doesn't know that yet.
+	func testUploadChangesAfterItsEnd() async throws {
+		// A server for Wired 1.2 tells that it has not arrived.
+		guard !Self.usesExtendedServers else { return }
+
+		let fixture = try await start()
+		let content = randomData(200_000)
+		let source = try makeFolder("Source").appending(path: "file")
+
+		try content.write(to: source)
+		fixture.transfers.recoveryDelays = []
+		try await fixture.server.order("swallow 5000")
+		fixture.transfers.upload(source, to: "/")
+
+		let transfer = fixture.transfers.transfers[0]
+
+		try await wait { !transfer.isActive }
+		XCTAssertEqual(transfer.state, .disconnected)
+		try FileManager.default.removeItem(at: fixture.remote.appending(path: "file.WiredTransfer"))
+		try content.write(to: fixture.remote.appending(path: "file"))
+		try randomData(100_000).write(to: source)
+		fixture.transfers.start(transfer)
+		try await waitForEnd(of: transfer)
+		XCTAssertEqual(transfer.unconfirmedFileCount, 0)
+		XCTAssertEqual(transfer.movedBytes, 200_000)
+	}
+
 	/// Only the connection of a transfer breaks, again and again. As long as it comes further, it goes on by itself. Less than
 	/// 1 MB can't be continued.
 	func testTransfersGoOnByThemselves() async throws {
@@ -1172,6 +1399,18 @@ class TransferTests: ServerTestCase {
 		try await waitForEnd(of: folder)
 	}
 
+	/// Lets the server put all uploads but one into its queue.
+	private func limitUploads(_ fixture: Fixture) async throws {
+		var account: UserAccount?
+
+		try await fixture.session.perform([.readUser("admin")]) { message in
+			if case .userAccount(let user) = message { account = user }
+		}
+
+		account?.privileges.uploadLimit = 1
+		try await fixture.session.perform([.editUser(try XCTUnwrap(account))])
+	}
+
 	/// An error without a name that comes with the answers to other commands. The upload may be lost or not.
 	func testDoubtfulFailures() async throws {
 		let server = try await startServer(.scripted)
@@ -1250,14 +1489,8 @@ class TransferTests: ServerTestCase {
 	func testQueuedUploadKeepsItsPlace() async throws {
 		let fixture = try await start()
 		let session = fixture.session
-		var account: UserAccount?
 
-		try await session.perform([.readUser("admin")]) { message in
-			if case .userAccount(let user) = message { account = user }
-		}
-
-		account?.privileges.uploadLimit = 1
-		try await session.perform([.editUser(try XCTUnwrap(account))])
+		try await limitUploads(fixture)
 
 		let folder = try makeFolder("Source")
 		let content = randomData(3_000_000)

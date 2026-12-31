@@ -150,6 +150,17 @@ Addresses are only stored with the current topic, with what guests say, with app
 
 You don't want to store the chat? Set `history time = 0` and reload the configuration. This also deletes what is there, except for the topic.
 
+## Backing up and restoring a server on a Mac
+
+Wired Classic Server has two buttons for this on the page "System":
+
+- **Back Up Server…** writes one file with everything that belongs to the server: settings, accounts, chat, boards, news, pictures, bans and the certificate. The shared files are only in it if you want. The server keeps running.
+- **Restore from Backup…** first checks the backup and shows you what is in it. Then the server becomes the one of the backup. This also works on another Mac and with backups of version 2.0.
+
+Nothing is deleted when you restore a server: what is replaced goes to the folder `Replaced Files` in the data folder. Shared files that are there already stay. If the backup has shared files too, they go into a new folder beside them, and the app tells you which folder is shared now. After that, everybody logs in with the password from the time of the backup.
+
+Keep your backups in a safe place. Somebody who has one can pretend to be your server, and try to find out the passwords. [Backups of Wired Classic Server](backup.md) has the details, also about restoring one without the app.
+
 ## Backup of the database
 
 Don't just copy the file `database` while the server is running, the copy can be damaged. Use this instead:

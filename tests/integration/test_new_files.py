@@ -54,6 +54,20 @@ class NewFilesTestCase(BoardsTestCase):
 
 
 class NewFilesTest(NewFilesTestCase):
+    def test_paths_that_lead_elsewhere(self):
+        """The database can be from somebody else. Not even whether another file exists is told."""
+        server = self.start_indexed({"show dot files": "yes"})
+        uploader = self.member(server, "uploader")
+        uploader.upload("/new.txt", b"text")
+        self.assertEqual(["/new.txt"], self.new(uploader))
+        server.stop()
+        server.write("precious.txt", "precious")
+        self.query(server, "UPDATE files SET path = '/../precious.txt' WHERE path = '/new.txt'")
+        server.settings["index"] = None
+        server.write_config()
+        server.start()
+        self.assertEqual([], self.new(self.member(server, "uploader")))
+
     def test_uploads(self):
         server = self.start_indexed()
         uploader, guest = self.member(server, "uploader"), self.extended(server)

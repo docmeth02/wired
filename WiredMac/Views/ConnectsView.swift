@@ -8,7 +8,7 @@ struct ConnectsView: View {
 
 	var body: some View {
 		List(connects.canList ? connects.found : [], selection: Binding(in: connects, \.selection, none: nil)) { row in
-			ConnectRow(connect: row.connect, icon: row.connect.isMember == true ? session.icon(ofLogin: row.connect.login) : nil)
+			ConnectRow(connect: row.connect, icon: session.icon(ofAuthor: row.connect.nick, login: row.connect.login, isMember: row.connect.isMember))
 				.typeSelectEquivalent(Text(verbatim: row.connect.nick))
 		}
 		.listStyle(.inset)

@@ -8,7 +8,7 @@ struct PagesView: View {
 
 	var body: some View {
 		List(pages.canList ? pages.list : [], selection: Binding(in: pages, \.selection, none: [])) { page in
-			PageRow(page: page, isUnread: pages.isUnread(page))
+			PageRow(page: page, icon: session.icon(ofAuthor: page.nick, login: page.login, isMember: page.isMember), isUnread: pages.isUnread(page))
 				.typeSelectEquivalent(Text(verbatim: page.nick))
 		}
 		.listStyle(.inset)
@@ -77,11 +77,12 @@ struct PagesView: View {
 
 private struct PageRow: View {
 	let page: StoredPage
+	let icon: Icon?
 	let isUnread: Bool
 
 	var body: some View {
 		HStack(alignment: .top, spacing: 12) {
-			AvatarView(nick: page.nick, size: 32)
+			AvatarView(nick: page.nick, icon: icon, size: 32)
 
 			VStack(alignment: .leading, spacing: 3) {
 				HStack(alignment: .firstTextBaseline, spacing: 7) {

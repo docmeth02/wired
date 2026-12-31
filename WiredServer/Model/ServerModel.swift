@@ -13,6 +13,8 @@ final class ServerModel {
 	private(set) var isLoaded = false
 	/// What is being waited for.
 	private(set) var progress: String?
+	/// How far it is, and whether it can be cancelled, if it can take long.
+	private(set) var operation: Progress?
 
 	let status = StatusModel()
 	let config = ConfigModel()
@@ -27,8 +29,12 @@ final class ServerModel {
 	@ObservationIgnored private let oldInstallationPath: String
 	@ObservationIgnored private let applicationPath: String
 	@ObservationIgnored private let otherCopies: OtherCopies
-	@ObservationIgnored private var isQuitting = false
+	@ObservationIgnored private(set) var isQuitting = false
 	@ObservationIgnored private var isRestarting = false
+	/// One that was opened in the Finder, until it can be restored.
+	@ObservationIgnored var waitingBackup: URL?
+	/// The one that is being checked or restored.
+	@ObservationIgnored var restoredBackup: URL?
 
 	init(prompter: any Prompter, oldInstallationPath: String = WCOldInstallationPath, applicationPath: String = Bundle.main.bundlePath,
 		otherCopies: OtherCopies = OtherCopies()) {
@@ -46,15 +52,22 @@ final class ServerModel {
 	func open() {
 		guard !isLoaded, progress == nil else { return }
 
-		if ServerReset.isUnfinished {
-			run(String(localized: "Putting back the files of the server…"), task: { Result { try ServerReset.recover() } }) { result in
+		if FileExchange.isUnfinished {
+			let message = FileExchange.isReplaced ? String(localized: "Starting the server…") : String(localized: "Putting back the files of the server…")
+
+			run(message, task: { Result { try FileExchange.recover() } }) { result in
 				switch result {
 				case .success(let outcome)?:
 					self.open()
 
 					if let outcome {
 						outcome.errors.forEach(self.prompter.show)
-						self.prompter.announceRecovery(unused: outcome.unused, isRunning: outcome.isRunning)
+
+						if outcome.replaced.isEmpty {
+							self.prompter.announceRecovery(unused: outcome.unused, isRunning: outcome.isRunning, isRestore: outcome.isRestore)
+						} else {
+							self.announce(outcome)
+						}
 					}
 				case .failure(let error)?:
 					self.prompter.triesAgain(after: error) ? self.open() : self.quit()
@@ -98,6 +111,10 @@ final class ServerModel {
 		isLoaded = true
 		checkLaunchAgent()
 		_ = accounts.ensureAdministratorPassword()
+
+		if waitingBackup != nil {
+			Task { await restoreWaitingBackup() }
+		}
 	}
 
 	private func checkLaunchAgent() {
@@ -167,6 +184,8 @@ final class ServerModel {
 			try action()
 
 			return true
+		} catch is CancellationError {
+			return false
 		} catch {
 			prompter.show(error)
 
@@ -175,9 +194,10 @@ final class ServerModel {
 	}
 
 	/// Runs what takes a while, and shows the message meanwhile. The result is `nil` if it failed.
-	private func run<Value: Sendable>(_ message: String, task: @escaping @Sendable () throws -> Value,
+	func run<Value: Sendable>(_ message: String, operation: Progress? = nil, task: @escaping @Sendable () throws -> Value,
 		completion: @escaping @MainActor (Value?) -> Void) {
 		progress = message
+		self.operation = operation
 
 		DispatchQueue.global(qos: .userInitiated).async {
 			let result = Result { try autoreleasepool { try task() } }
@@ -185,6 +205,7 @@ final class ServerModel {
 			DispatchQueue.main.async {
 				MainActor.assumeIsolated {
 					self.progress = nil
+					self.operation = nil
 
 					var value: Value?
 
@@ -214,6 +235,14 @@ final class ServerModel {
 	}
 
 	func mayQuit() -> QuitReply {
+		if let operation {
+			// Everything was saved before it began.
+			operation.cancel()
+			isQuitting = true
+
+			return .later
+		}
+
 		if save() {
 			// The server must not be left half way through a restart.
 			isQuitting = progress != nil
@@ -295,25 +324,38 @@ final class ServerModel {
 		run(String(localized: "Resetting the server…")) { [password] in
 			ServerReset.perform(kind, password: password)
 		} completion: { outcome in
-			guard let outcome else { return }
-
-			self.status.update()
-			outcome.errors.forEach(self.prompter.show)
-
-			if outcome.isStuck {
-				// The next start tries it again.
-				self.quit()
-			}
-
-			guard !outcome.replaced.isEmpty else { return }
-
 			// Changes of the settings that are not saved yet stay if only the accounts are new.
-			if kind != .accounts {
-				self.config.read()
-			}
+			self.finish(outcome, hasNewSettings: kind != .accounts)
+		}
+	}
 
-			self.accounts.load()
-			self.prompter.announceReset(replaced: outcome.replaced)
+	/// Shows the files that are there after a reset or a restore.
+	func finish(_ outcome: FileExchange.Outcome?, hasNewSettings: Bool = true) {
+		guard let outcome else { return }
+
+		status.update()
+		outcome.errors.forEach { error in attempt { throw error } }
+
+		if outcome.isStuck {
+			// The next start tries it again.
+			quit()
+		}
+
+		guard !outcome.replaced.isEmpty else { return }
+
+		if hasNewSettings {
+			config.read()
+		}
+
+		accounts.load()
+		announce(outcome)
+	}
+
+	private func announce(_ outcome: FileExchange.Outcome) {
+		if outcome.isRestore {
+			prompter.announceRestore(replaced: outcome.replaced, filesPath: config.filesPath ?? "")
+		} else {
+			prompter.announceReset(replaced: outcome.replaced)
 		}
 	}
 

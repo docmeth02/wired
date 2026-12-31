@@ -4,18 +4,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-The Wired 1.x suite by Zanka Software (chat, news and file sharing over TLS), being modernized for macOS 12+ on Apple Silicon and Intel. The first commit holds the original 2011 sources; the autoconf files, Xcode projects and installers were removed later and are only in the history.
+The Wired 1.x suite by Zanka Software (chat, news and file sharing over TLS), being modernized for macOS 12+ on Apple Silicon and Intel. The original sources of 2011 are only in the history.
 
 | Folder | What | Language / prefix |
 |---|---|---|
 | `libwired` | Base library used by everything else | C, `wi_` / `WI_` |
-| `wired` | Server daemon (protocol 1.1) | C, `wd_` / `WD_` |
+| `wired` | Server daemon (protocol 1.1 and 1.2) | C, `wd_` / `WD_` |
 | `trackerd` | Tracker daemon (protocol 1.0) | C, `wt_` / `WT_` |
 | `wire` | Terminal client | C, `wr_` / `WR_` |
 | `WiredAdditions` | WiredFoundation, WiredAppKit and WiredNetworking frameworks; wraps libwired | Obj-C, `WI` |
-| `WiredClient` | The original Mac client, also called Wired Classic.app; only fixes, no new features. Its releases come from the 1.4 series, here it is only built for tests | Obj-C, `WC` |
-| `WiredMac` | Wired Classic.app, the Mac client in SwiftUI from 2.0 on; needs macOS 14 (`-DWIRED_MAC=OFF` leaves it and Wired Classic Server.app out) | Swift |
-| `WiredServer` | Wired Classic Server.app, runs and configures `wired`; SwiftUI from 2.0 on, needs macOS 14 | Swift over an Obj-C model, `WC` |
+| `WiredClient` | The original Mac client, also called Wired Classic.app. Released only from the branch `1.4`, with fixes only; here it is built for tests | Obj-C, `WC` |
+| `WiredMac` | Wired Classic.app, the Mac client in SwiftUI, needs macOS 14 (`-DWIRED_MAC=OFF` leaves it and Wired Classic Server.app out) | Swift |
+| `WiredServer` | Wired Classic Server.app, runs and configures `wired`; SwiftUI, needs macOS 14 | Swift over an Obj-C model, `WC` |
 
 ## Building and testing
 
@@ -73,10 +73,13 @@ scripts/test-linux.sh [-a arm64|amd64] [-n name] [-s] [-- ctest options]   # bui
 
 Text over TLS. Client to server is `COMMAND arg<FS>arg<EOT>`, server to client is `NNN arg<FS>arg<EOT>` with a three-digit code. Separators: EOT `\4`, FS `\34`, GS `\35`, RS `\36`. Port 2000 is control, 2001 (control + 1) transfers, 2002 the tracker.
 
+Protocol 1.2 adds capabilities that a client has to ask for. It is described in `docs/protocol/rfc4.txt`, which must always say what the code does: change both together.
+
 The protocol is defined separately in each program, so a protocol change touches several places:
 
 - server: the `wd_commands[]` table in `wired/wired/commands.c` (name, minimum user state, minimum argument count, whether it resets idle, handler), with replies through `wd_reply` / `wd_broadcast` in `server.c`
-- GUI client: command names in `WiredClient/WCConnection.h`, reply codes in the `link:receivedMessage:arguments:` switch in `WCServerConnection.m`
+- Mac client: `WiredMac/Protocol`
+- original client: command names in `WiredClient/WCConnection.h`, reply codes in the `link:receivedMessage:arguments:` switch in `WCServerConnection.m`
 - terminal client: `wire/wire/commands.c`
 - tracker: `trackerd/trackerd/commands.c`
 
@@ -105,12 +108,12 @@ The binary/XML **P7** protocol (`libwired/libwired/p7`, `WIP7*` classes) belongs
 
 - `WCLink` owns the socket and its reader thread and sends commands. `WCServerConnection` is its delegate, one per server.
 - `WCServerConnection` turns each reply code into a named notification on its own private `NSNotificationCenter`, with the fields under `WCArgumentsKey`. Feature windows (`WCChat`, `WCNews`, `WCFiles`, ...) derive from `WCConnectionController` and observe server events on that connection; the default centre carries only app-wide events such as preference changes.
-- Until 1.4.1 it was called "Wired Client". Its bundle identifier, folders in Application Support and file types keep the old name, so that existing settings, bookmarks and passwords are found.
+- Its bundle identifier, folders in Application Support and file types keep its old name, "Wired Client", so that existing settings, bookmarks and passwords are found.
 - Manual retain/release throughout, no ARC. Interfaces are localised nibs in five languages (English, German, French, Italian, Japanese).
 
 ### The new client (`WiredMac`)
 
-- The bundle identifier is `com.zanka.WiredMac`, because `com.zanka.WiredClient` belongs to the original client, whose settings it can import. Both open `wired://` links. Until 2.0 beta 3 it was called "Wired Client". Both clients are called Wired Classic now, so texts about the import say which one is meant.
+- The bundle identifier is `com.zanka.WiredMac`, because `com.zanka.WiredClient` belongs to the original client, whose settings it can import. Both open `wired://` links. Both clients are called Wired Classic, so texts about the import say which one is meant.
 - CMake builds Swift for one architecture at a time; `scripts/package.sh` joins the two builds.
 - `Link` is the connection: `Socket` wraps `WISocket` from WiredNetworking, and blocking calls run in threads of their own. `Protocol` turns bytes into `ServerMessage` values and `Command` values into text, without any state.
 - `Model` holds the state in observable classes on the main actor: `AppModel` has a `Session` for each server, which handles its messages. `Views` only show the model; AppKit is wrapped where SwiftUI is not enough.
@@ -121,7 +124,7 @@ The binary/XML **P7** protocol (`libwired/libwired/p7`, `WIP7*` classes) belongs
 - `Model` and `Views` are the library `WiredServerKit`; the model in Objective-C beside them does the work on files and the launch agent. It shares a few views with `WiredMac` (see its `CMakeLists.txt`).
 - Its texts are in `Localizable.xcstrings`, also those of the Objective-C model; `TextTests` finds missing ones.
 - It does not speak the protocol: it reads and writes `wired.conf` and the account files directly, and only changes the values that were edited (`WCTextFile`, `WCConfig*`, `WCAccounts*`). Changes to those file formats in `wired` must be mirrored there. An account is recognised by its identity, not by its name.
-- Until 2.0 beta 3 it was called "Wired Server". The identifiers, the label of the launch agent and the data folder keep that name, so that an update finds the settings and the running server. "Wired Server" is also still the default name of a server.
+- The identifiers, the label of the launch agent and the data folder keep its old name, "Wired Server", so that an update finds the settings and the running server. It is also the default name of a server.
 - It contains its own copy of `wired` and runs it as a launchd agent of the user (`WCLaunchAgent`). Data is in `~/Library/Application Support/Wired Server/`. SMAppService does not work here, because macOS ties it to one ad hoc signature.
 - `ServerReset` replaces files with those of a new server, only by renaming, and undoes everything if it is interrupted. A file that the server newly creates has to be added there, or a reset leaves it behind.
 - The app would use the real data folder and ports, so never start it in tests. `-DWIRED_SERVER_TEST=ON` builds a version with its own folder, preferences and agent label that stays off screen.

@@ -81,6 +81,30 @@ class MonitorTest(MonitorTestCase):
         time.sleep(2)
         self.assertEqual(before, self.monitor(admin)[admin.uid][0].fields[2])
 
+    def test_idle_time_and_set_clock(self):
+        """Only what a user does counts, whatever happens to the clock. The dates are those of the clock as it is now."""
+        limits = {600: 1, 1: -2}
+        sessions = {}
+        for limit, hours in limits.items():
+            server = self.start_server({"idle time": limit}, start=False)
+            set_clock = self.start_with_clock(server)
+            sessions[limit] = (self.session(server), self.login(server, "admin", "secret"))
+            set_clock(hours)
+        started = time.monotonic()
+        admin, watcher = sessions[1]
+        wait_until(lambda: watcher.users()[admin.uid]["idle"] == "1", timeout=75)       # the server looks once a minute
+        admin, watcher = sessions[600]
+        time.sleep(max(0, started + 65 - time.monotonic()))
+        self.assertEqual("0", watcher.users()[admin.uid]["idle"])
+        for limit, hours in limits.items():
+            admin, watcher = sessions[limit]
+            watcher.sync()
+            now = time.time() + hours * 3600
+            for date in (watcher.info(admin.uid)["idle_time"], watcher.info(watcher.uid)["idle_time"]):
+                self.assertTrue(now - 120 < seconds(date) < now + 2, date)
+            self.assertTrue(now - 120 < seconds(self.monitor(admin)[watcher.uid][0].fields[2]) < now + 2)
+            self.assertLess(seconds(watcher.info(admin.uid)["idle_time"]), now - 30)
+
     def test_transfers(self):
         files = {"files/slow%d.bin" % number: bytes(SLOW_SIZE) for number in range(4)}
         server = self.start_server({"client downloads": 2}, files=files,
