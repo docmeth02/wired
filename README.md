@@ -2,13 +2,13 @@
 
 **Your own place on the Internet for chat, boards, pictures and files.** No cloud, no company in between, just you and the people you invite.
 
-**[Mac](https://github.com/docmeth02/wired/releases/tag/v2.1-beta1)** · **[Windows and Linux](https://github.com/docmeth02/wired-multiplatform)** · **[Server with Docker](docs/docker.md)** · **[What is new in 2.1](https://github.com/docmeth02/wired/blob/v2.1-beta1/docs/wired-2.1.md)**
+**[Mac](https://github.com/docmeth02/wired/releases/tag/v2.1-beta2)** · **[Windows and Linux](https://github.com/docmeth02/wired-multiplatform)** · **[Server with Docker](docs/docker.md)** · **[What is new in 2.1](https://github.com/docmeth02/wired/blob/v2.1-beta2/docs/wired-2.1.md)**
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/chat-dark.png"><img src="screenshots/chat-light.png" alt="The chat of a server in Wired Classic 2.1"></picture>
 
 ## Come say hi!
 
-Get [Wired Classic 2.1 beta 1](https://github.com/docmeth02/wired/releases/tag/v2.1-beta1), connect to `wired.docmeth02.host` and create an account with this invitation code:
+Get [Wired Classic 2.1 beta 2](https://github.com/docmeth02/wired/releases/tag/v2.1-beta2), connect to `wired.docmeth02.host` and create an account with this invitation code:
 
 ```
 VVCUYVGMXAL447MB
@@ -88,7 +88,7 @@ Look after your server right in the client, from wherever you are.
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/docmeth02/wired-multiplatform/main/screenshots/windows-chat-dark.png"><img src="https://raw.githubusercontent.com/docmeth02/wired-multiplatform/main/screenshots/windows-chat-light.png" alt="The chat of a server in Wired Classic on Windows"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/docmeth02/wired-multiplatform/main/screenshots/linux-chat-dark.png"><img src="https://raw.githubusercontent.com/docmeth02/wired-multiplatform/main/screenshots/linux-chat-light.png" alt="The same chat in Wired Classic on Linux"></picture> |
 | **Windows** | **Linux** |
 
-The apps for [Windows and Linux](https://github.com/docmeth02/wired-multiplatform) are brand-new, and have their own page. They are at 2.0 so far, so boards, pictures and the other new things of 2.1 are still to come there. All of them talk to each other already.
+The apps for [Windows and Linux](https://github.com/docmeth02/wired-multiplatform) are brand-new, and have their own page. They are at 2.1 as well, as a preview, with boards, pictures and nearly everything else of the Mac version. All of them talk to each other already.
 
 ## Download for the Mac
 
@@ -96,7 +96,7 @@ Get it from [Releases](https://github.com/docmeth02/wired/releases). The apps ru
 
 | Version | What it is | Needs |
 |---|---|---|
-| **[2.1 beta 1](https://github.com/docmeth02/wired/releases/tag/v2.1-beta1)** | Everything on this page. You need it on both sides, client and server | macOS 14 |
+| **[2.1 beta 2](https://github.com/docmeth02/wired/releases/tag/v2.1-beta2)** | Everything on this page. You need it on both sides, client and server | macOS 14 |
 | **[2.0](https://github.com/docmeth02/wired/releases/tag/v2.0-rc1)**, release candidate | The new Wired Classic and Wired Classic Server, without the new features of 2.1 | macOS 14 |
 | **[1.4.3](https://github.com/docmeth02/wired/releases/tag/v1.4.3)** | The original Wired Classic and its Wired Server. They still get fixes, but no new features | macOS 12 |
 
@@ -115,22 +115,24 @@ If macOS complains about a brand-new release, allow it in System Settings, Priva
 | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/server-overview-dark.png"><img src="screenshots/server-overview-light.png" alt="Wired Classic Server on a Mac with a running server"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/server-accounts-dark.png"><img src="screenshots/server-accounts-light.png" alt="The privileges and rights of a group in Wired Classic Server"></picture> |
 | **Wired Classic Server** on a Mac | **Accounts and groups** with exact rights |
 
+**Backup and restore with one button each:** Wired Classic Server on a Mac puts your whole server into one file while it keeps running, and brings it back from there, also on another Mac. See [Backups](https://github.com/docmeth02/wired/blob/v2.1-beta2/docs/backup.md).
+
 - **On a Mac:** open Wired Classic Server, set a password for the admin and start it. That's it.
 - **On Windows or Linux with a window:** the same app, from [its own page](https://github.com/docmeth02/wired-multiplatform)
 - **With Docker:** one file and two commands, see [Docker](docs/docker.md)
 - **On Linux without Docker:** see [Server and tracker on Linux](docs/linux.md)
 
-People need an invitation code from you to create an account on a new server, unless you open it to everybody. What 2.1 stores and for how long, and how to change that, is in [New in 2.1](https://github.com/docmeth02/wired/blob/v2.1-beta1/docs/wired-2.1.md#what-is-stored).
+People need an invitation code from you to create an account on a new server, unless you open it to everybody. What 2.1 stores and for how long, and how to change that, is in [New in 2.1](https://github.com/docmeth02/wired/blob/v2.1-beta2/docs/wired-2.1.md#what-is-stored).
 
 ## Build something with it
 
-The protocol is simple text over TLS, and since 2.1 it is written down completely: [RFC 4, Wired Protocol 1.2](https://github.com/docmeth02/wired/blob/v2.1-beta1/docs/protocol/rfc4.txt). It is a draft, so now is the time to tell me what you miss. Write a bot, a client for your phone, or something that nobody has thought of yet.
+The protocol is simple text over TLS, and since 2.1 it is written down completely: [RFC 4, Wired Protocol 1.2](https://github.com/docmeth02/wired/blob/v2.1-beta2/docs/protocol/rfc4.txt). It is a draft, so now is the time to tell me what you miss. Write a bot, a client for your phone, or something that nobody has thought of yet.
 
 ## More
 
 | Page | What you find there |
 |---|---|
-| [New in 2.1](https://github.com/docmeth02/wired/blob/v2.1-beta1/docs/wired-2.1.md) | All new features, what changes on your server, and how to go back |
+| [New in 2.1](https://github.com/docmeth02/wired/blob/v2.1-beta2/docs/wired-2.1.md) | All new features, what changes on your server, and how to go back |
 | [Windows and Linux](https://github.com/docmeth02/wired-multiplatform) | The client and the server app for both |
 | [Docker](docs/docker.md) | Setting up, updates, backup, IPv6 |
 | [Linux](docs/linux.md) | Installing the server and the tracker without Docker |
