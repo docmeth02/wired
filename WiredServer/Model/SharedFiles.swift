@@ -42,8 +42,15 @@ struct SharedFiles {
 				let path = parent.isEmpty ? name : parent + "/" + name
 				if isCancelled() { throw CancellationError() }
 
-				// The server may have deleted or renamed it meanwhile.
-				guard let information = Files.information(at: folder + "/" + path) else { continue }
+				guard let information = Files.information(at: folder + "/" + path) else {
+					// The server may have deleted or renamed it meanwhile. A name that is no text has changed when it was read,
+					// so nothing is found under it.
+					if !Self.isGone(folder + "/" + path) || name.unicodeScalars.contains("\u{FFFD}") {
+						leftOut += try Self.countLeftOut(folder + "/" + path)
+					}
+
+					continue
+				}
 
 				if Files.isAttributes(name) {
 					// The copy of the other file has them already.
@@ -64,10 +71,15 @@ struct SharedFiles {
 
 	/// 1 for a file or folder that is not in the backup. Without the type of a folder that has one, there is no backup.
 	static func countLeftOut(_ path: String) throws -> Int {
-		guard protects(path), Files.exists(path) else { return 1 }
+		guard protects(path), !isGone(path) else { return 1 }
 
 		throw WCErrorWithDescription(String(localized: "“\(path)” can’t be backed up"),
 			String(localized: "It says what type the folder has, and without it, everybody could see what is in a drop box after a restore. If it is a link, put what it leads to in its place. Otherwise, check whether you have permission to read it. Then try again, or make the backup without the shared files."))
+	}
+
+	/// Not if it only can't be reached.
+	private static func isGone(_ path: String) -> Bool {
+		!Files.exists(path) && [ENOENT, ENOTDIR].contains(Files.error(at: path))
 	}
 
 	/// Whether it says what type a folder has, such as that of a drop box, or is what this is in.
