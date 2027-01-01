@@ -1,4 +1,6 @@
 import CoreGraphics
+import Foundation
+import ImageIO
 
 extension PictureDimensions {
 	/// Whether the other picture can be this one in another size, with both sides rounded.
@@ -8,9 +10,19 @@ extension PictureDimensions {
 }
 
 extension PictureFile {
-	/// Whether this animation begins with the picture. `image` is its first frame, as the system decodes it.
-	func begins(with still: CGImage, decodedAs image: CGImage) -> Bool {
-		(firstFrame.flatMap(image.showing) ?? image).resembles(still)
+	/// How large the later frames are decoded on their longer side, as only some colours of each are compared.
+	private static let comparedSide = 128
+
+	/// Whether the picture is a frame of this animation. Most browsers copy the first one, but Firefox on Windows the one that was
+	/// seen at that moment. `image` is the first frame, as the system decodes it.
+	func shows(_ still: CGImage, decodedAs image: CGImage) -> Bool {
+		guard !(firstFrame.flatMap(image.showing) ?? image).resembles(still) else { return true }
+		guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return false }
+
+		// A long animation takes some time, and the user can have taken back the picture.
+		return (1..<max(frameCount, 1)).contains { index in
+			!Task.isCancelled && source.image(index, maximumSide: Self.comparedSide)?.resembles(still) == true
+		}
 	}
 
 	/// The part of an animation that its first frame has, from 0 to 1, or `nil` if that is everything. Browsers leave the rest

@@ -297,6 +297,25 @@ final class PictureLinkTests: ServerTestCase {
 		XCTAssertEqual(draft.items.map(\.lacksAnimation), [false])
 	}
 
+	/// Firefox on Windows copies the frame that was seen at that moment.
+	func testLaterFrames() async throws {
+		let source = try XCTUnwrap(CGImageSourceCreateWithData(animation as CFData, nil))
+
+		try answer(with: StandIn.Answer(content: animation))
+
+		for index in 0..<3 {
+			still = try XCTUnwrap(source.image(index, maximumSide: 60)?.file(as: .png))
+
+			let draft = try await paste(Browser.firefox.html())
+
+			XCTAssertEqual(draft.originals.map(\.data), [animation], "\(index)")
+		}
+
+		// A frame of another animation is still another picture.
+		try answer(with: StandIn.Answer(content: animation.replacing(Data([0, 160, 0]), with: Data([255, 255, 0]))))
+		assertStill(try await paste(Browser.firefox.html()))
+	}
+
 	/// Everything is on the pasteboard already.
 	func testSafari() async throws {
 		let html = "<html><body>\n<IMG alt=\"<b>\" src='../a%20b.gif?c=1&amp;d=2#e'></body></html>"
@@ -354,7 +373,7 @@ final class PictureLinkTests: ServerTestCase {
 			try await check(archive, lacksAnimation: false, name)
 		}
 
-		try await check(try Self.archive(with: TestPicture.animation(width: 60, height: 40, delays: [10, 10]).replacing(Data([255, 0, 0, 0, 0, 255]), with: Data([0, 0, 255, 255, 0, 0]))),
+		try await check(try Self.archive(with: TestPicture.animation(width: 60, height: 40, delays: [10, 10]).replacing(Data([255, 0, 0, 0, 0, 255]), with: Data([255, 255, 0, 0, 0, 255]))),
 			lacksAnimation: true, "another animation")
 		try await check(good, lacksAnimation: true, maximumBytes: animation.count - 1, "too large for the server")
 		XCTAssertTrue(requests.isEmpty)
@@ -549,7 +568,6 @@ final class PictureLinkTests: ServerTestCase {
 			("another picture", try TestPicture.photo(.png, width: 60, height: 40)),
 			("a transparent one", try TestPicture.photo(.png, width: 60, height: 40, isTransparent: true)),
 			("noise", try TestPicture.photo(.png, width: 60, height: 40, isNoise: true)),
-			("a later frame", try Self.firstFrame(of: TestPicture.animation(delays: [10, 10]).replacing(Data([255, 0, 0, 0, 0, 255]), with: Data([0, 0, 255, 255, 0, 0])))),
 			("other proportions", try Self.firstFrame(of: TestPicture.animation(width: 60, height: 50))),
 		] {
 			still = other

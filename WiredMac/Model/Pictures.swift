@@ -100,11 +100,11 @@ actor PictureDecoder {
 		try decode(try PictureFile(data))
 	}
 
-	/// Decodes an animation that begins with this picture. Anything else is not what the user has seen.
+	/// Decodes an animation that this picture is a frame of. Anything else is not what the user has seen.
 	func decode(_ data: Data, asAnimationOf still: ShownPicture) throws(PictureError) -> ShownPicture {
 		let content = try decode(data)
 
-		guard content.isAnimated, content.file.shownDimensions.hasProportions(of: still.file.shownDimensions), content.file.begins(with: still.image, decodedAs: content.image) else { throw .unreadable }
+		guard content.isAnimated, content.file.shownDimensions.hasProportions(of: still.file.shownDimensions), content.file.shows(still.image, decodedAs: content.image) else { throw .unreadable }
 
 		return content
 	}
